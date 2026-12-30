@@ -481,9 +481,8 @@ class Shell
     }
 
     static string CleanName(string s) { return string.Concat(s.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.'); }
-    static bool Named(string f) { return !Regex.IsMatch(Path.GetFileNameWithoutExtension(f), @"^Clip_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$"); } // the user gave it a name
     static string DateOf(string f) { var when = File.GetLastWriteTime(f); return (when.Date == DateTime.Today ? "Heute" : when.ToString("dd.MM.yyyy")) + ", " + when.ToString("HH:mm") + " Uhr"; }
-    static string TitleOf(string f) { return Named(f) ? Path.GetFileNameWithoutExtension(f) : DateOf(f); }
+    static string TitleOf(string f) { return Path.GetFileNameWithoutExtension(f); }
 
     // Returns the new path, or null when nothing was renamed.
     string RenameFile(string old, string wanted)
@@ -793,7 +792,7 @@ class Shell
         DockPanel.SetDock(actions, Dock.Right);
         var foot = new DockPanel { Margin = new Thickness(2, 0, -4, -4) };
         foot.Children.Add(actions);
-        foot.Children.Add(new TextBlock { Text = (Named(c.File) ? c.Date + ", " : "") + Ui.Size(c.Bytes), Style = Ui.Style("Sub"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        foot.Children.Add(new TextBlock { Text = c.Date + ", " + Ui.Size(c.Bytes), Style = Ui.Style("Sub"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
         var card = new StackPanel { Width = 216 };
         card.Children.Add(Picture(c, 216, 122)); card.Children.Add(name); card.Children.Add(foot);
         return new Border { Background = Ui.Brush("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(8), Margin = new Thickness(0, 0, 14, 14), Child = card };
