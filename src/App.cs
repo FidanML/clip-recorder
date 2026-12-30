@@ -23,6 +23,7 @@ public class Config
     public int BeforeSeconds = 300, AfterSeconds = 30, Fps = 60, Monitor = 0, MaxMbit = 30, Sensitivity = 50;
     public string MicId = "", VoiceApp = "Discord";
     public bool RecordGame = true, RecordVoice = true, RecordMic = true;
+    public string ClipView = "grid"; public int ClipSort = 0;
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
     public static readonly string Phrases = Path.Combine(Data, "phrases");
@@ -83,6 +84,32 @@ static class Ui
     public static double Meter(float level) { return level < 0.001 ? 0 : Math.Max(0.03, Math.Min(1, 1 + 20 * Math.Log10(level) / 50)); }
     public static string Db(float level) { return level < 0.0005 ? "still" : (20 * Math.Log10(level)).ToString("F0") + " dB"; }
     public static double Scale { get { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96.0; } }
+
+    public static string Size(long bytes) { return bytes >= 1000000000 ? (bytes / 1e9).ToString("0.0") + " GB" : bytes / 1000000 + " MB"; }
+
+    // Dialog in the app's own look. Without "no" it is a plain notice.
+    public static bool Ask(Window owner, string title, string text, string yes, string no)
+    {
+        bool result = false;
+        var w = new Window
+        {
+            Title = title, WindowStartupLocation = WindowStartupLocation.CenterOwner, SizeToContent = SizeToContent.Height, Width = 440, ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false, Background = Brush("Bg"), Foreground = Brush("Text"), FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 13
+        };
+        if (owner != null && owner.IsVisible) w.Owner = owner; else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        var panel = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = text, Style = Style("Sub"), Margin = new Thickness(0, 8, 0, 24) });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        if (no != null) row.Children.Add(new Button { Content = no, IsCancel = true });
+        var ok = new Button { Content = yes, Style = Style("Primary"), IsDefault = true, IsCancel = no == null, Margin = new Thickness(0) };
+        ok.Click += delegate { result = true; w.Close(); };
+        row.Children.Add(ok); panel.Children.Add(row);
+        w.Content = panel;
+        w.SourceInitialized += delegate { DarkTitle(w); };
+        w.ShowDialog();
+        return result;
+    }
 
     public static System.Drawing.Icon Icon()
     {
@@ -164,7 +191,7 @@ class Shell
     bool quitting, loading = true;
     string page = "Start";
     double cpuAt, cpuApp, cpuFf; string cpuText = "";
-    string playing; bool paused, seekFromCode; double resumeAt;
+    string playing; bool paused, seekFromCode; double resumeAt; Action renamePlaying;
 
     T Get<T>(string name) where T : class { return (T)win.FindName(name); }
     void OnUi(Action a) { win.Dispatcher.BeginInvoke(a); }
@@ -187,7 +214,9 @@ class Shell
 
         try { Get<TextBox>("TxtLog").Text = string.Join("\r\n", File.ReadAllLines(Log.FilePath).Reverse().Take(60).Reverse()) + "\r\n"; } catch (IOException) { }
         Log.Line += s => OnUi(() => { var box = Get<TextBox>("TxtLog"); if (box.Text.Length > 60000) box.Text = box.Text.Substring(30000); box.AppendText(s + "\r\n"); box.ScrollToEnd(); });
-        win.PreviewKeyDown += (s, e) => { if (e.Key != System.Windows.Input.Key.Escape || playing == null) return; e.Handled = true; if (Get<TextBox>("PlayerName").Visibility == Visibility.Visible) EndRename(); else ClosePlayer(); };
+        win.PreviewKeyDown += (s, e) => { if (playing == null || Get<TextBox>("PlayerName").IsVisible) return;
+            if (e.Key == System.Windows.Input.Key.F2) { renamePlaying(); e.Handled = true; }
+            if (e.Key == System.Windows.Input.Key.Escape) { ClosePlayer(); e.Handled = true; } };
         win.Closing += (s, e) =>
         {
             ClosePlayer();
@@ -233,16 +262,15 @@ class Shell
             if (paused && player.NaturalDuration.HasTimeSpan && player.Position >= player.NaturalDuration.TimeSpan) player.Position = TimeSpan.Zero; // again from the start
             paused = !paused;
             if (paused) player.Pause(); else player.Play();
-            Get<Button>("BtnPlay").Content = paused ? "Abspielen" : "Pause";
+            PlayIcon();
         };
-        Get<Button>("BtnReveal").Click += delegate { if (playing != null) Process.Start("explorer.exe", "/select,\"" + playing + "\""); };
+        Get<Button>("BtnReveal").Click += delegate { if (playing != null) Reveal(playing); };
         Get<Button>("BtnDelete").Click += delegate { DeletePlaying(); };
-        Get<Button>("BtnRename").Click += delegate { Rename(); };
-        Get<TextBox>("PlayerName").KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Rename(); e.Handled = true; } };
+        renamePlaying = Inline(Get<TextBlock>("PlayerTitle"), Get<TextBox>("PlayerName"), () => Path.GetFileNameWithoutExtension(playing), RenamePlaying);
         seek.ValueChanged += delegate { if (!seekFromCode) player.Position = TimeSpan.FromSeconds(seek.Value); };
         volume.ValueChanged += delegate { player.Volume = volume.Value; };
         player.MediaOpened += delegate { if (resumeAt > 0) { player.Position = TimeSpan.FromSeconds(resumeAt); resumeAt = 0; return; } Log.Write("Spiele ab: " + Path.GetFileName(playing) + " (" + Ui.Time(player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0) + ")"); };
-        player.MediaEnded += delegate { player.Pause(); paused = true; Get<Button>("BtnPlay").Content = "Abspielen"; };
+        player.MediaEnded += delegate { player.Pause(); paused = true; PlayIcon(); };
         player.MediaFailed += (s, e) => { Log.Write("Abspielen fehlgeschlagen: " + e.ErrorException.Message); Get<TextBlock>("PlayerTitle").Text = "Lässt sich hier nicht abspielen: " + e.ErrorException.Message; };
 
         Get<Button>("BtnClip").Click += delegate { ClipNow("Knopf"); };
@@ -290,6 +318,13 @@ class Shell
 
         Get<TextBox>("TxtVoiceApp").Text = cfg.VoiceApp; Get<TextBox>("TxtFolder").Text = cfg.Folder;
         Get<TextBox>("TxtVoiceApp").TextChanged += delegate { Dirty(); };
+        var sort = Get<ComboBox>("CmbSort");
+        foreach (var o in new[] { "Neueste zuerst", "Älteste zuerst", "Name A bis Z", "Größte zuerst", "Längste zuerst" }) sort.Items.Add(o);
+        sort.SelectedIndex = Math.Max(0, Math.Min(4, cfg.ClipSort));
+        sort.SelectionChanged += delegate { cfg.ClipSort = sort.SelectedIndex; cfg.Save(); RefreshClips(); };
+        Get<RadioButton>(cfg.ClipView == "list" ? "ViewList" : "ViewGrid").IsChecked = true;
+        Get<RadioButton>("ViewGrid").Checked += delegate { cfg.ClipView = "grid"; cfg.Save(); RefreshClips(); };
+        Get<RadioButton>("ViewList").Checked += delegate { cfg.ClipView = "list"; cfg.Save(); RefreshClips(); };
         Labels();
         loading = false;
     }
@@ -334,7 +369,7 @@ class Shell
             });
             LoadPhrases();
         }
-        catch (Exception e) { rec = null; Log.Write("Start fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Aufnahme startet nicht"); }
+        catch (Exception e) { rec = null; Log.Write("Start fehlgeschlagen: " + e.Message); Ui.Ask(win, "Aufnahme startet nicht", e.Message, "OK", null); }
     }
 
     void Stop()
@@ -364,10 +399,10 @@ class Shell
         foreach (var p in phrases)
         {
             string name = p.Name;
-            var del = new Button { Content = "Löschen", Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var del = IconButton("\uE74D", "Spruch löschen", null); del.Margin = new Thickness(16, 0, 0, 0);
             del.Click += delegate
             {
-                if (MessageBox.Show(win, "Spruch \"" + name + "\" löschen?", "Löschen", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (!Ui.Ask(win, "Spruch löschen?", "„" + name + "“ und die Aufnahmen dazu werden entfernt.", "Löschen", "Abbrechen")) return;
                 Directory.Delete(Path.Combine(Config.Phrases, name), true);
                 LoadPhrases();
             };
@@ -402,7 +437,7 @@ class Shell
         var player = Get<MediaElement>("Player");
         playing = file; paused = false;
         Get<TextBlock>("PlayerTitle").Text = title;
-        Get<Button>("BtnPlay").Content = "Pause";
+        PlayIcon();
         Get<Grid>("PlayerView").Visibility = Visibility.Visible;
         player.Volume = Get<Slider>("SliderVolume").Value;
         player.Source = new Uri(file);
@@ -415,59 +450,98 @@ class Shell
         var player = Get<MediaElement>("Player");
         player.Stop(); player.Close(); player.Source = null; // lets go of the file
         playing = null;
-        EndRename();
+        Get<TextBox>("PlayerName").Visibility = Visibility.Collapsed; Get<TextBlock>("PlayerTitle").Visibility = Visibility.Visible;
         Get<Grid>("PlayerView").Visibility = Visibility.Collapsed;
     }
 
-    void EndRename()
+    // Explorer-style rename: double-click a name, type, Enter. Escape cancels, clicking elsewhere saves.
+    // Returns the action that starts editing, for keyboard access.
+    Action Inline(TextBlock label, TextBox box, Func<string> current, Action<string> commit)
     {
-        Get<TextBox>("PlayerName").Visibility = Visibility.Collapsed;
-        Get<TextBlock>("PlayerTitle").Visibility = Visibility.Visible;
-        Get<Button>("BtnRename").Content = "Umbenennen";
+        label.Cursor = System.Windows.Input.Cursors.IBeam; label.ToolTip = "Doppelklick zum Umbenennen";
+        Action<bool> end = save =>
+        {
+            if (box.Visibility != Visibility.Visible) return;
+            box.Visibility = Visibility.Collapsed; label.Visibility = Visibility.Visible;
+            if (save) commit(box.Text);
+        };
+        Action begin = () =>
+        {
+            box.Text = current(); label.Visibility = Visibility.Collapsed; box.Visibility = Visibility.Visible;
+            box.Focus(); box.SelectAll();
+        };
+        label.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) { e.Handled = true; begin(); } };
+        box.KeyDown += (s, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter) { end(true); e.Handled = true; }
+            else if (e.Key == System.Windows.Input.Key.Escape) { end(false); e.Handled = true; }
+        };
+        box.LostKeyboardFocus += delegate { end(true); };
+        return begin;
     }
 
-    // First press shows the name field, second press (or Enter) renames the file.
-    void Rename()
+    static string CleanName(string s) { return string.Concat(s.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.'); }
+    static bool Named(string f) { return !Regex.IsMatch(Path.GetFileNameWithoutExtension(f), @"^Clip_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$"); } // the user gave it a name
+    static string DateOf(string f) { var when = File.GetLastWriteTime(f); return (when.Date == DateTime.Today ? "Heute" : when.ToString("dd.MM.yyyy")) + ", " + when.ToString("HH:mm") + " Uhr"; }
+    static string TitleOf(string f) { return Named(f) ? Path.GetFileNameWithoutExtension(f) : DateOf(f); }
+
+    // Returns the new path, or null when nothing was renamed.
+    string RenameFile(string old, string wanted)
     {
-        if (playing == null) return;
-        var box = Get<TextBox>("PlayerName");
-        if (box.Visibility != Visibility.Visible)
-        {
-            box.Text = Path.GetFileNameWithoutExtension(playing);
-            box.Visibility = Visibility.Visible; Get<TextBlock>("PlayerTitle").Visibility = Visibility.Collapsed;
-            Get<Button>("BtnRename").Content = "Speichern";
-            box.Focus(); box.SelectAll();
-            return;
-        }
-        string old = playing, name = string.Concat(box.Text.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
-        string target = Path.Combine(Path.GetDirectoryName(old), name + ".mp4");
-        EndRename();
-        if (name == "" || string.Equals(target, old, StringComparison.OrdinalIgnoreCase)) return;
-        if (File.Exists(target)) { MessageBox.Show(win, "Einen Clip mit diesem Namen gibt es schon.", "Umbenennen"); return; }
-        var player = Get<MediaElement>("Player");
-        double at = player.Position.TotalSeconds;
-        player.Stop(); player.Close(); player.Source = null; // the file must be free to be renamed
+        string name = CleanName(wanted), target = Path.Combine(Path.GetDirectoryName(old), name + ".mp4");
+        if (name == "" || string.Equals(target, old, StringComparison.OrdinalIgnoreCase)) return null;
+        if (File.Exists(target)) { Ui.Ask(win, "Name schon vergeben", "Einen Clip mit diesem Namen gibt es schon.", "OK", null); return null; }
         try
         {
-            for (int i = 0; ; i++)
+            for (int i = 0; ; i++) // a player may need a moment to release the file
                 try { File.Move(old, target); break; }
                 catch (IOException) { if (i == 20) throw; Thread.Sleep(100); }
             string thumbs = Path.Combine(cfg.Folder, ".buffer", "thumbs");
             foreach (var ext in new[] { ".jpg", ".txt" })
                 if (File.Exists(Path.Combine(thumbs, Path.GetFileNameWithoutExtension(old) + ext))) File.Move(Path.Combine(thumbs, Path.GetFileNameWithoutExtension(old) + ext), Path.Combine(thumbs, name + ext));
             Log.Write("Umbenannt: " + Path.GetFileName(old) + " -> " + name + ".mp4");
+            return target;
         }
-        catch (Exception e) { Log.Write("Umbenennen fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Umbenennen fehlgeschlagen"); target = old; name = Get<TextBlock>("PlayerTitle").Text; }
+        catch (Exception e) { Log.Write("Umbenennen fehlgeschlagen: " + e.Message); Ui.Ask(win, "Umbenennen fehlgeschlagen", e.Message, "OK", null); return null; }
+    }
+
+    void RenamePlaying(string wanted)
+    {
+        string old = playing;
+        if (old == null || CleanName(wanted) == "" || CleanName(wanted) == Path.GetFileNameWithoutExtension(old)) return;
+        var player = Get<MediaElement>("Player");
+        double at = player.Position.TotalSeconds;
+        player.Stop(); player.Close(); player.Source = null; // the file must be free to be renamed
+        string now = RenameFile(old, wanted) ?? old;
         resumeAt = Math.Max(0.01, at);
-        OpenPlayer(target, name);
+        OpenPlayer(now, TitleOf(now));
         RefreshClips();
     }
 
-    void DeletePlaying()
+    void PlayIcon()
     {
-        string file = playing;
-        if (file == null || MessageBox.Show(win, "Diesen Clip löschen? Er landet im Papierkorb.", "Clip löschen", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        ClosePlayer();
+        var b = Get<Button>("BtnPlay");
+        b.Content = paused ? "\uE768" : "\uE769"; b.ToolTip = paused ? "Abspielen" : "Pause";
+        System.Windows.Automation.AutomationProperties.SetName(b, paused ? "Abspielen" : "Pause");
+    }
+
+    Button IconButton(string glyph, string what, Action click)
+    {
+        var b = new Button { Style = Ui.Style("IconButton"), Content = glyph, ToolTip = what, VerticalAlignment = VerticalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetName(b, what);
+        if (click != null) b.Click += delegate { click(); };
+        return b;
+    }
+
+    static void Reveal(string file) { Process.Start("explorer.exe", "/select,\"" + file + "\""); }
+
+    void DeletePlaying() { if (playing != null) DeleteClip(playing); }
+
+    // Goes to the recycle bin, so a wrong click can be undone there.
+    void DeleteClip(string file)
+    {
+        if (!Ui.Ask(win, "Clip löschen?", "„" + TitleOf(file) + "“ landet im Papierkorb.", "In den Papierkorb", "Abbrechen")) return;
+        if (file == playing) ClosePlayer();
         try
         {
             for (int i = 0; ; i++) // the player needs a moment to release the file
@@ -477,7 +551,7 @@ class Shell
             File.Delete(thumb + ".jpg"); File.Delete(thumb + ".txt");
             Log.Write("In den Papierkorb: " + Path.GetFileName(file));
         }
-        catch (Exception e) { Log.Write("Löschen fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Löschen fehlgeschlagen"); }
+        catch (Exception e) { Log.Write("Löschen fehlgeschlagen: " + e.Message); Ui.Ask(win, "Löschen fehlgeschlagen", e.Message, "OK", null); }
         RefreshClips();
     }
 
@@ -613,42 +687,42 @@ class Shell
 
     // ---------- clip list
 
+    class ClipInfo { public string File, Title, Date, Thumb; public DateTime When; public long Bytes; public int Seconds; }
+
+    static int ReadLength(string txt)
+    {
+        if (!File.Exists(txt)) return 0;
+        string s = File.ReadAllText(txt); int n;
+        if (int.TryParse(s, out n)) return n;
+        var m = Regex.Match(s, @"(\d+):(\d+)"); // format of earlier versions
+        return m.Success ? int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value) : 0;
+    }
+
     void RefreshClips()
     {
-        var panel = Get<WrapPanel>("ClipsPanel");
-        panel.Children.Clear();
-        var files = Directory.Exists(cfg.Folder) ? Directory.GetFiles(cfg.Folder, "*.mp4").OrderByDescending(f => File.GetLastWriteTime(f)).ToList() : new List<string>();
-        Get<TextBlock>("ClipsTitle").Text = files.Count == 0 ? "Alle Clips" : "Alle Clips (" + files.Count + ")";
-        Get<TextBlock>("NoClips").Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         string thumbs = Path.Combine(cfg.Folder, ".buffer", "thumbs");
-        var missing = new List<string>();
-        foreach (var f in files)
+        var clips = (Directory.Exists(cfg.Folder) ? Directory.GetFiles(cfg.Folder, "*.mp4") : new string[0]).Select(f =>
         {
-            string file = f, jpg = Path.Combine(thumbs, Path.GetFileNameWithoutExtension(f) + ".jpg"), txt = Path.ChangeExtension(jpg, ".txt");
-            var picture = new Border { Width = 216, Height = 122, CornerRadius = new CornerRadius(6), Background = Ui.Brush("Field") };
-            if (File.Exists(jpg))
-                try
-                {
-                    var image = new BitmapImage();
-                    image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.UriSource = new Uri(jpg); image.EndInit(); image.Freeze();
-                    picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
-                }
-                catch (Exception e) { Log.Write("Vorschaubild: " + e.Message); }
-            else if (thumbTried.Add(f)) missing.Add(f);
-            DateTime when = File.GetLastWriteTime(f);
-            string stem = Path.GetFileNameWithoutExtension(f), date = (when.Date == DateTime.Today ? "Heute" : when.ToString("dd.MM.yyyy")) + ", " + when.ToString("HH:mm") + " Uhr";
-            bool named = !Regex.IsMatch(stem, @"^Clip_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$"); // the user gave it a name
-            string title = named ? stem : date;
-            string length = (named ? date + ", " : "") + (File.Exists(txt) ? File.ReadAllText(txt) + ", " : "");
-            var card = new StackPanel();
-            card.Children.Add(picture);
-            card.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 8, 0, 0), MaxWidth = 212, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Left });
-            card.Children.Add(new TextBlock { Text = length + new FileInfo(f).Length / 1000000 + " MB", Style = Ui.Style("Sub"), Margin = new Thickness(2, 2, 0, 2), MaxWidth = 212, HorizontalAlignment = HorizontalAlignment.Left });
-            var button = new Button { Style = Ui.Style("ClipCard"), Content = card, ToolTip = "Ansehen" };
-            System.Windows.Automation.AutomationProperties.SetName(button, "Clip " + title);
-            button.Click += delegate { OpenPlayer(file, title); };
-            panel.Children.Add(button);
+            string jpg = Path.Combine(thumbs, Path.GetFileNameWithoutExtension(f) + ".jpg");
+            return new ClipInfo { File = f, Title = TitleOf(f), Date = DateOf(f), Thumb = jpg, When = File.GetLastWriteTime(f), Bytes = new FileInfo(f).Length, Seconds = ReadLength(Path.ChangeExtension(jpg, ".txt")) };
+        });
+        switch (cfg.ClipSort)
+        {
+            case 1: clips = clips.OrderBy(c => c.When); break;
+            case 2: clips = clips.OrderBy(c => c.Title, StringComparer.CurrentCultureIgnoreCase); break;
+            case 3: clips = clips.OrderByDescending(c => c.Bytes); break;
+            case 4: clips = clips.OrderByDescending(c => c.Seconds); break;
+            default: clips = clips.OrderByDescending(c => c.When); break;
         }
+        var all = clips.ToList();
+        Get<TextBlock>("ClipsTitle").Text = all.Count == 0 ? "Alle Clips" : "Alle Clips (" + all.Count + ")";
+        Get<TextBlock>("NoClips").Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool list = cfg.ClipView == "list";
+        Panel panel = list ? (Panel)new StackPanel() : new WrapPanel();
+        foreach (var c in all) panel.Children.Add(list ? ClipRow(c) : ClipCard(c));
+        Get<Border>("ClipsHost").Child = panel;
+
+        var missing = all.Where(c => !File.Exists(c.Thumb) && thumbTried.Add(c.File)).Select(c => c.File).ToList();
         if (missing.Count == 0) return;
         new Thread(() =>
         {
@@ -661,10 +735,79 @@ class Shell
                 bool ok;
                 string info = FFmpeg.Run("-loglevel info -y -ss 1 -i \"" + f + "\" -frames:v 1 -vf scale=432:-2 -q:v 5 \"" + jpg + "\"", out ok);
                 var d = Regex.Match(info, @"Duration: (\d+):(\d+):(\d+)");
-                if (d.Success) File.WriteAllText(Path.ChangeExtension(jpg, ".txt"), Ui.Time(int.Parse(d.Groups[1].Value) * 3600 + int.Parse(d.Groups[2].Value) * 60 + int.Parse(d.Groups[3].Value)) + " min");
+                if (d.Success) File.WriteAllText(Path.ChangeExtension(jpg, ".txt"), (int.Parse(d.Groups[1].Value) * 3600 + int.Parse(d.Groups[2].Value) * 60 + int.Parse(d.Groups[3].Value)).ToString());
             }
             OnUi(RefreshClips);
         }) { IsBackground = true }.Start();
+    }
+
+    // Preview picture with the length in the corner. Click plays.
+    Button Picture(ClipInfo c, double width, double height)
+    {
+        var picture = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(6), Background = Ui.Brush("Field") };
+        if (File.Exists(c.Thumb))
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.DecodePixelWidth = 432; image.UriSource = new Uri(c.Thumb); image.EndInit(); image.Freeze();
+                picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            }
+            catch (Exception e) { Log.Write("Vorschaubild: " + e.Message); }
+        if (c.Seconds > 0)
+            picture.Child = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6), Padding = new Thickness(6, 2, 6, 2),
+                CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.FromArgb(210, 0, 0, 0)),
+                Child = new TextBlock { Text = Ui.Time(c.Seconds), FontSize = 11, Foreground = Brushes.White }
+            };
+        var open = new Button { Style = Ui.Style("Bare"), Content = picture, ToolTip = "Ansehen" };
+        System.Windows.Automation.AutomationProperties.SetName(open, "Clip " + c.Title);
+        open.Click += delegate { OpenPlayer(c.File, c.Title); };
+        return open;
+    }
+
+    // Name that turns into a text field on double-click.
+    Grid NameField(ClipInfo c)
+    {
+        var label = new TextBlock { Text = c.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+        var box = new TextBox { Visibility = Visibility.Collapsed, MaxLength = 120 };
+        System.Windows.Automation.AutomationProperties.SetName(box, "Name des Clips");
+        Inline(label, box, () => Path.GetFileNameWithoutExtension(c.File), wanted => { if (RenameFile(c.File, wanted) != null) RefreshClips(); });
+        var name = new Grid { MinHeight = 22 };
+        name.Children.Add(label); name.Children.Add(box);
+        return name;
+    }
+
+    StackPanel Actions(ClipInfo c)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(IconButton("\uE838", "Im Ordner zeigen", () => Reveal(c.File)));
+        row.Children.Add(IconButton("\uE74D", "Löschen", () => DeleteClip(c.File)));
+        return row;
+    }
+
+    FrameworkElement ClipCard(ClipInfo c)
+    {
+        var name = NameField(c); name.Width = 212; name.Margin = new Thickness(2, 8, 2, 0);
+        var actions = Actions(c);
+        DockPanel.SetDock(actions, Dock.Right);
+        var foot = new DockPanel { Margin = new Thickness(2, 0, -4, -4) };
+        foot.Children.Add(actions);
+        foot.Children.Add(new TextBlock { Text = (Named(c.File) ? c.Date + ", " : "") + Ui.Size(c.Bytes), Style = Ui.Style("Sub"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        var card = new StackPanel { Width = 216 };
+        card.Children.Add(Picture(c, 216, 122)); card.Children.Add(name); card.Children.Add(foot);
+        return new Border { Background = Ui.Brush("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(8), Margin = new Thickness(0, 0, 14, 14), Child = card };
+    }
+
+    FrameworkElement ClipRow(ClipInfo c)
+    {
+        var grid = new Grid();
+        foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), new GridLength(150), new GridLength(70), new GridLength(80), GridLength.Auto }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        Action<FrameworkElement, int> put = (e, column) => { Grid.SetColumn(e, column); grid.Children.Add(e); };
+        Func<string, TextBlock> cell = text => new TextBlock { Text = text, Style = Ui.Style("Sub"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
+        var name = NameField(c); name.Margin = new Thickness(14, 0, 14, 0); name.VerticalAlignment = VerticalAlignment.Center;
+        put(Picture(c, 112, 63), 0); put(name, 1); put(cell(c.Date), 2); put(cell(c.Seconds > 0 ? Ui.Time(c.Seconds) + " min" : ""), 3); put(cell(Ui.Size(c.Bytes)), 4); put(Actions(c), 5);
+        return new Border { Background = Ui.Brush("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 8, 6, 8), Margin = new Thickness(0, 0, 0, 8), Child = grid };
     }
 }
 
@@ -731,7 +874,7 @@ class TeachDialog
             string n = Clean(name.Text);
             var ph = new Phrase(n, takes, x);
             Phrase.Save(Config.Phrases, n, takes, x);
-            MessageBox.Show(w, ph.Reliable ? "Spruch sitzt." : "Gespeichert, aber der Spruch ähnelt deinem normalen Reden stark. Ein längerer, auffälligerer Spruch klappt besser.", "Fertig");
+            Ui.Ask(w, ph.Reliable ? "Spruch sitzt" : "Gespeichert, aber unsicher", ph.Reliable ? "Ab jetzt wird geclippt, sobald du ihn sagst." : "Der Spruch ähnelt deinem normalen Reden stark. Ein längerer, auffälligerer Spruch klappt besser.", "OK", null);
             w.Close();
         }
         catch (Exception e) { takes.Clear(); Prompt(e.Message + ". "); }

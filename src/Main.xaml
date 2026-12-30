@@ -21,11 +21,21 @@
           </StackPanel>
         </Border>
         <StackPanel>
-          <RadioButton x:Name="NavStart" Style="{StaticResource Nav}" GroupName="nav" Content="Clips" IsChecked="True"/>
-          <RadioButton x:Name="NavPhrase" Style="{StaticResource Nav}" GroupName="nav" Content="Spruch"/>
-          <RadioButton x:Name="NavAudio" Style="{StaticResource Nav}" GroupName="nav" Content="Ton"/>
-          <RadioButton x:Name="NavVideo" Style="{StaticResource Nav}" GroupName="nav" Content="Bild"/>
-          <RadioButton x:Name="NavDiag" Style="{StaticResource Nav}" GroupName="nav" Content="Diagnose"/>
+          <RadioButton x:Name="NavStart" Style="{StaticResource Nav}" GroupName="nav" AutomationProperties.Name="Clips" IsChecked="True">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE714;" Width="28"/><TextBlock Text="Clips"/></StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavPhrase" Style="{StaticResource Nav}" GroupName="nav" AutomationProperties.Name="Spruch">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE720;" Width="28"/><TextBlock Text="Spruch"/></StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavAudio" Style="{StaticResource Nav}" GroupName="nav" AutomationProperties.Name="Ton">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE767;" Width="28"/><TextBlock Text="Ton"/></StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavVideo" Style="{StaticResource Nav}" GroupName="nav" AutomationProperties.Name="Bild">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7F4;" Width="28"/><TextBlock Text="Bild"/></StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavDiag" Style="{StaticResource Nav}" GroupName="nav" AutomationProperties.Name="Diagnose">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9D9;" Width="28"/><TextBlock Text="Diagnose"/></StackPanel>
+          </RadioButton>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -61,9 +71,16 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <TextBlock x:Name="ClipsTitle" Style="{StaticResource H2}" Text="Alle Clips" Margin="0,14,0,12"/>
+            <DockPanel Margin="0,14,0,12">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ComboBox x:Name="CmbSort" Width="180" AutomationProperties.Name="Sortierung"/>
+                <RadioButton x:Name="ViewGrid" Style="{StaticResource IconToggle}" GroupName="view" Content="&#xF0E2;" ToolTip="Kacheln" AutomationProperties.Name="Kacheln" Margin="10,0,0,0"/>
+                <RadioButton x:Name="ViewList" Style="{StaticResource IconToggle}" GroupName="view" Content="&#xEA37;" ToolTip="Liste" AutomationProperties.Name="Liste" Margin="2,0,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="ClipsTitle" Style="{StaticResource H2}" Text="Alle Clips" VerticalAlignment="Center" Margin="0"/>
+            </DockPanel>
             <TextBlock x:Name="NoClips" Style="{StaticResource Sub}" Text="Noch keine Clips. Sag deinen Spruch oder drück „Jetzt clippen“."/>
-            <WrapPanel x:Name="ClipsPanel"/>
+            <Border x:Name="ClipsHost"/>
           </StackPanel>
 
           <StackPanel x:Name="PagePhrase" Visibility="Collapsed">
@@ -196,10 +213,9 @@
     <Grid x:Name="PlayerView" Grid.Column="1" Visibility="Collapsed" Background="{StaticResource Bg}">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel Margin="34,22,34,16">
-        <Button x:Name="BtnBack" DockPanel.Dock="Left" Content="Zurück"/>
-        <Button x:Name="BtnDelete" DockPanel.Dock="Right" Content="Löschen" Margin="10,0,0,0"/>
-        <Button x:Name="BtnReveal" DockPanel.Dock="Right" Content="Im Ordner zeigen" Margin="10,0,0,0"/>
-        <Button x:Name="BtnRename" DockPanel.Dock="Right" Content="Umbenennen" Margin="10,0,0,0"/>
+        <Button x:Name="BtnBack" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Zurück (Esc)" AutomationProperties.Name="Zurück"/>
+        <Button x:Name="BtnDelete" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Löschen" AutomationProperties.Name="Löschen"/>
+        <Button x:Name="BtnReveal" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Im Ordner zeigen" AutomationProperties.Name="Im Ordner zeigen"/>
         <Grid Margin="6,0,0,0">
           <TextBlock x:Name="PlayerTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           <TextBox x:Name="PlayerName" Visibility="Collapsed" VerticalAlignment="Center" MaxLength="120" AutomationProperties.Name="Name des Clips"/>
@@ -209,11 +225,11 @@
         <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform"/>
       </Border>
       <DockPanel Grid.Row="2" Margin="34,16,34,22">
-        <Button x:Name="BtnPlay" DockPanel.Dock="Left" Style="{StaticResource Primary}" Content="Pause" MinWidth="110"/>
+        <Button x:Name="BtnPlay" DockPanel.Dock="Left" Style="{StaticResource PlayButton}" Content="&#xE769;" ToolTip="Pause" AutomationProperties.Name="Pause"/>
         <Slider x:Name="SliderVolume" DockPanel.Dock="Right" Width="110" Minimum="0" Maximum="1" Value="0.8" LargeChange="0.1" SmallChange="0.05" VerticalAlignment="Center" AutomationProperties.Name="Lautstärke"/>
-        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="Lautstärke" VerticalAlignment="Center" Margin="18,0,10,0"/>
+        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" Foreground="{StaticResource Muted}" Text="&#xE767;" ToolTip="Lautstärke" Margin="20,0,10,0"/>
         <TextBlock x:Name="PlayerTime" DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="0:00 / 0:00" VerticalAlignment="Center" Margin="14,0,0,0"/>
-        <Slider x:Name="SliderSeek" VerticalAlignment="Center" Margin="6,0,0,0" LargeChange="5" SmallChange="1" AutomationProperties.Name="Position im Clip"/>
+        <Slider x:Name="SliderSeek" VerticalAlignment="Center" Margin="16,0,0,0" LargeChange="5" SmallChange="1" AutomationProperties.Name="Position im Clip"/>
       </DockPanel>
     </Grid>
   </Grid>

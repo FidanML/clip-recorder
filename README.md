@@ -23,8 +23,8 @@ Braucht Windows 10 2004 oder neuer und `ffmpeg` (Version mit `ddagrab`) im PATH 
 - **Spruch:** Klangvergleich (MFCC + Dynamic Time Warping) mit deinen Aufnahmen, gemessen gegen dein normales Reden.
   Jede Sprache, jeder Spruch.
 - **Clip-Länge:** Ende exakt, Anfang bis zu 1 Sekunde früher (Schnitt nur an ganzen Stücken).
-- **Clips:** Die Startseite zeigt alle Videos im Clip-Ordner. Klick spielt einen Clip im Programm ab (Spur 1, der Mix),
-  dort lässt er sich umbenennen oder löschen (Papierkorb).
+- **Clips:** Die Startseite zeigt alle Videos im Clip-Ordner, als Kacheln oder Liste, sortierbar. Klick aufs Bild spielt den
+  Clip im Programm ab (Spur 1, der Mix). Umbenennen: Doppelklick auf den Namen, tippen, Enter. Löschen legt in den Papierkorb.
 - **Oberfläche:** WPF, Layout in `src/*.xaml`, wird in die EXE eingebettet.
 - Einstellungen und Sprüche liegen in `bin\data`, der Puffer in `<Speicherort>\.buffer`.
 
