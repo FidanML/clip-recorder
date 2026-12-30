@@ -162,6 +162,52 @@
             </Border>
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                  <CheckBox x:Name="SwMix" DockPanel.Dock="Right" Content="An" VerticalAlignment="Center" AutomationProperties.Name="Ton in den Voice-Chat an"/>
+                  <TextBlock Style="{StaticResource H2}" Text="Ton in den Voice-Chat" Margin="0" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,14" Text="Schickt dein Mikrofon zusammen mit Programmen wie YouTube oder Spotify in ein virtuelles Kabel. In Discord oder im Spiel stellst du als Mikrofon „CABLE Output“ ein, dann hören die anderen die Musik mit. Du selbst hörst alles wie gewohnt im Headset."/>
+                <DockPanel x:Name="MixMissing" Margin="0,0,0,14" Visibility="Collapsed">
+                  <Button x:Name="BtnCable" DockPanel.Dock="Right" Content="VB-Cable herunterladen" Margin="10,0,0,0"/>
+                  <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="Dafür braucht es das kostenlose VB-Cable. Einmal installieren, PC neu starten, fertig."/>
+                </DockPanel>
+                <Grid Margin="0,0,0,14">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Ins Kabel" VerticalAlignment="Center"/>
+                  <ProgressBar x:Name="MeterMix" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="StMix" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center" Text="aus"/>
+                </Grid>
+                <TextBlock Text="Ausgabe" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                <ComboBox x:Name="CmbMixOut" AutomationProperties.Name="Ausgabe für den Voice-Chat" Margin="0,0,0,14"/>
+                <TextBlock Text="Programme, die mitgeschickt werden" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                <TextBlock x:Name="MixAppsNone" Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Noch keins. Nur das Mikrofon geht ins Kabel."/>
+                <WrapPanel x:Name="MixAppPanel" Margin="0,0,0,4"/>
+                <DockPanel Margin="0,0,0,14">
+                  <Button x:Name="BtnMixApp" DockPanel.Dock="Right" Content="Hinzufügen" Margin="10,0,0,0"/>
+                  <ComboBox x:Name="CmbMixApp" AutomationProperties.Name="Programm für den Voice-Chat" ToolTip="Zeigt Programme, die gerade Ton geöffnet haben"/>
+                </DockPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <TextBlock x:Name="LblMixMic" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                      <TextBlock Text="Mikrofon" Foreground="{StaticResource Muted}"/>
+                    </DockPanel>
+                    <Slider x:Name="SliderMixMic" Minimum="0" Maximum="200" TickFrequency="5" IsSnapToTickEnabled="True" LargeChange="10" AutomationProperties.Name="Lautstärke Mikrofon im Voice-Chat"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <DockPanel Margin="0,0,0,8">
+                      <TextBlock x:Name="LblMixApp" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                      <TextBlock Text="Programme" Foreground="{StaticResource Muted}"/>
+                    </DockPanel>
+                    <Slider x:Name="SliderMixApp" Minimum="0" Maximum="150" TickFrequency="5" IsSnapToTickEnabled="True" LargeChange="10" AutomationProperties.Name="Lautstärke Programme im Voice-Chat"/>
+                  </StackPanel>
+                </Grid>
+                <CheckBox x:Name="SwMixDuck" Content="Programme leiser, solange ich rede" Margin="0,14,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
                 <TextBlock Style="{StaticResource H2}" Text="Programme in der Spiel-Spur"/>
                 <TextBlock x:Name="TxtPrograms" Style="{StaticResource Sub}"/>
               </StackPanel>
@@ -252,6 +298,7 @@
         <Button x:Name="BtnBack" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Zurück (Esc)" AutomationProperties.Name="Zurück"/>
         <Button x:Name="BtnDelete" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Löschen" AutomationProperties.Name="Löschen"/>
         <Button x:Name="BtnReveal" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Im Ordner zeigen" AutomationProperties.Name="Im Ordner zeigen"/>
+        <Button x:Name="BtnEdit" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Bearbeiten" ToolTip="Für TikTok, Reels oder Shorts zuschneiden" Margin="0,0,10,0"/>
         <Grid Margin="6,0,0,0">
           <TextBlock x:Name="PlayerTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           <TextBox x:Name="PlayerName" Visibility="Collapsed" VerticalAlignment="Center" MaxLength="120" AutomationProperties.Name="Name des Clips"/>

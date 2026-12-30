@@ -285,11 +285,29 @@ static class Wasapi
     }
 
     // id -> friendly name
-    public static List<KeyValuePair<string, string>> Mics()
+    public static List<KeyValuePair<string, string>> Mics() { return Endpoints(1); }
+    public static List<KeyValuePair<string, string>> Outputs() { return Endpoints(0); }
+
+    public static string OutputName(string id)
+    {
+        foreach (var o in Outputs()) if (o.Key == id) return o.Value;
+        return id;
+    }
+
+    public static IAudioClient OpenDevice(string id)
+    {
+        IMMDevice d; object o; var iid = typeof(IAudioClient).GUID;
+        Check(Enumerator().GetDevice(id, out d));
+        Check(d.Activate(ref iid, 23, IntPtr.Zero, out o));
+        return (IAudioClient)o;
+    }
+
+    // flow 0 = outputs, 1 = microphones; only active devices
+    static List<KeyValuePair<string, string>> Endpoints(int flow)
     {
         var list = new List<KeyValuePair<string, string>>();
         IMMDeviceCollection all; int n;
-        Check(Enumerator().EnumAudioEndpoints(1, 1, out all));
+        Check(Enumerator().EnumAudioEndpoints(flow, 1, out all));
         Check(all.GetCount(out n));
         for (int i = 0; i < n; i++)
         {
@@ -389,6 +407,12 @@ interface IAudioClient
     [PreserveSig] int Reset();
     [PreserveSig] int SetEventHandle(IntPtr h);
     [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+}
+[ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioRenderClient
+{
+    [PreserveSig] int GetBuffer(int frames, out IntPtr data);
+    [PreserveSig] int ReleaseBuffer(int frames, int flags);
 }
 [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IAudioCaptureClient
