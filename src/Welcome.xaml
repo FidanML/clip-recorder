@@ -1,0 +1,75 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Einführung" Width="620" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+  <StackPanel Margin="34,28,34,26">
+    <StackPanel x:Name="TourDots" Orientation="Horizontal" Margin="0,0,0,22"/>
+
+    <Grid MinHeight="250">
+      <StackPanel x:Name="Tour0">
+        <TextBlock Style="{StaticResource H1}" Text="Willkommen bei Clip Recorder"/>
+        <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,22" Text="In einer Minute bist du startklar. So funktioniert es:"/>
+        <DockPanel Margin="0,0,0,16">
+          <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE7C8;" Width="34" FontSize="18"/>
+          <TextBlock TextWrapping="Wrap" Text="Clip Recorder nimmt dein Spiel dauernd im Hintergrund auf, behält aber nur die letzten Minuten. Deine Festplatte läuft also nicht voll."/>
+        </DockPanel>
+        <DockPanel Margin="0,0,0,16">
+          <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE720;" Width="34" FontSize="18"/>
+          <TextBlock TextWrapping="Wrap" Text="Passiert etwas Krasses, sagst du deinen Spruch. Dann werden die Minuten davor als Clip gespeichert."/>
+        </DockPanel>
+        <DockPanel Margin="0,0,0,16">
+          <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE72E;" Width="34" FontSize="18"/>
+          <TextBlock TextWrapping="Wrap" Text="Alles läuft auf deinem PC. Nichts wird hochgeladen, auch deine Stimme nicht."/>
+        </DockPanel>
+        <DockPanel>
+          <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE8BB;" Width="34" FontSize="18"/>
+          <TextBlock TextWrapping="Wrap" Text="Das X schließt nur das Fenster. Die Aufnahme läuft weiter, das Symbol sitzt neben der Uhr. Beenden geht dort per Rechtsklick."/>
+        </DockPanel>
+      </StackPanel>
+
+      <StackPanel x:Name="Tour1" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource H1}" Text="Kurzer Check"/>
+        <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Kommen Bild und Ton an? Sprich kurz ins Mikrofon und spiel irgendeinen Ton ab."/>
+        <Border Style="{StaticResource CardBox}">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="36"/><RowDefinition Height="36"/></Grid.RowDefinitions>
+            <TextBlock Text="Bild" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TourVideo" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Row="1" Text="Mikrofon" VerticalAlignment="Center"/>
+            <ProgressBar x:Name="TourMic" Grid.Row="1" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TourMicState" Grid.Row="1" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Row="2" Text="Spiel und Windows" VerticalAlignment="Center"/>
+            <ProgressBar x:Name="TourGame" Grid.Row="2" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TourGameState" Grid.Row="2" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+        <TextBlock Style="{StaticResource Sub}" Text="Bleibt das Mikrofon still? Dann nimmt Clip Recorder das falsche. Das richtige wählst du später auf der Seite „Ton“."/>
+      </StackPanel>
+
+      <StackPanel x:Name="Tour2" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource H1}" Text="Dein Spruch"/>
+        <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Such dir einen Spruch aus, den du im Spiel sonst nicht sagst, zum Beispiel „clip that“. Du sprichst ihn fünfmal ein, danach redest du 15 Sekunden normal. So lernt Clip Recorder deine Stimme."/>
+        <TextBlock x:Name="TourPhraseState" FontSize="15" Margin="0,0,0,18" TextWrapping="Wrap"/>
+        <Button x:Name="TourTeach" Style="{StaticResource Primary}" Content="Spruch anlernen" HorizontalAlignment="Left"/>
+      </StackPanel>
+
+      <StackPanel x:Name="Tour3" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource H1}" Text="Probier es aus"/>
+        <TextBlock x:Name="TourTryText" Style="{StaticResource Sub}" Margin="0,6,0,20"/>
+        <Border Style="{StaticResource CardBox}">
+          <StackPanel>
+            <ProgressBar x:Name="TourTry" Style="{StaticResource Meter}"/>
+            <TextBlock x:Name="TourTryState" Margin="0,12,0,0" FontSize="15" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+        <Button x:Name="TourClip" Content="Klappt nicht? Ohne Spruch clippen" HorizontalAlignment="Left"/>
+      </StackPanel>
+    </Grid>
+
+    <DockPanel Margin="0,26,0,0">
+      <Button x:Name="TourNext" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Weiter" Margin="0" IsDefault="True"/>
+      <Button x:Name="TourBack" DockPanel.Dock="Right" Content="Zurück"/>
+      <Button x:Name="TourSkip" Content="Überspringen" HorizontalAlignment="Left"/>
+    </DockPanel>
+  </StackPanel>
+</Window>

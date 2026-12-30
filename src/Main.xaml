@@ -6,10 +6,11 @@
 
     <Border Background="{StaticResource Side}">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="24,24,20,22">
+        <DockPanel DockPanel.Dock="Top" Margin="24,20,12,18">
+          <Button x:Name="BtnTour" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE897;" ToolTip="Einführung zeigen" AutomationProperties.Name="Einführung zeigen"/>
           <Ellipse Width="10" Height="10" Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
-          <TextBlock Text="Clip Recorder" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0"/>
-        </StackPanel>
+          <TextBlock Text="Clip Recorder" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+        </DockPanel>
         <Border DockPanel.Dock="Bottom" Margin="14" Padding="14,12" CornerRadius="10" Background="{StaticResource Card}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
@@ -162,6 +163,13 @@
                   <TextBlock Text="Qualität (höchste Datenrate)" Foreground="{StaticResource Muted}"/>
                 </DockPanel>
                 <Slider x:Name="SliderMbit" Minimum="5" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" LargeChange="10" AutomationProperties.Name="Datenrate"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Text="Video wird berechnet von" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                <ComboBox x:Name="CmbEncoder" AutomationProperties.Name="Video wird berechnet von"/>
+                <TextBlock x:Name="EncoderNow" Style="{StaticResource Sub}" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource CardBox}">

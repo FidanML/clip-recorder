@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -63,17 +64,24 @@ static class FFmpeg
     }
 
     // Runs to completion, returns stderr; ok tells success.
-    public static string Run(string args, out bool ok)
+    public static string Run(string args, out bool ok, int timeoutMs = 0)
     {
         using (var p = Start(args, ProcessPriorityClass.BelowNormal))
         {
+            var err = new StringBuilder();
             p.StandardInput.Close();
             p.OutputDataReceived += delegate { };
-            p.BeginOutputReadLine();
-            string err = p.StandardError.ReadToEnd();
+            p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (err) err.AppendLine(e.Data); };
+            p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            if (timeoutMs > 0 && !p.WaitForExit(timeoutMs))
+            {
+                try { p.Kill(); } catch (InvalidOperationException) { }
+                ok = false;
+                return "keine Antwort nach " + timeoutMs / 1000 + " s";
+            }
             p.WaitForExit();
             ok = p.ExitCode == 0;
-            return err.Trim();
+            lock (err) return err.ToString().Trim();
         }
     }
 
@@ -155,15 +163,49 @@ class Recorder : IDisposable
         get { lock (segments) return segments.Count == 0 ? 0 : segments[segments.Count - 1].End - segments[0].Start; }
     }
 
-    static string PickEncoder()
+    // Hardware encoders by vendor, then the processor, which always works.
+    public static readonly string[] Encoders = { "h264_nvenc", "h264_amf", "h264_qsv", "libx264" };
+
+    // Encoder options, and what has to follow the capture so its GPU frames reach that encoder.
+    string Chain(string enc, out string codec)
     {
-        foreach (var e in new[] { "h264_nvenc", "h264_amf" })
+        string rate = "-maxrate " + cfg.MaxMbit + "M -bufsize " + cfg.MaxMbit * 2 + "M -bf 0 -g " + cfg.Fps; // key frame every second, so clips can start close to the wanted moment
+        switch (enc)
         {
-            bool ok;
-            FFmpeg.Run("-f lavfi -i color=s=640x360:d=0.2 -c:v " + e + " -f null -", out ok);
-            if (ok) return e;
+            case "h264_nvenc": codec = "-c:v h264_nvenc -preset p4 -rc vbr -cq 24 -b:v 0 " + rate; return "";
+            case "h264_amf": codec = "-c:v h264_amf -quality balanced -rc vbr_peak -b:v " + cfg.MaxMbit / 2 + "M " + rate; return "";
+            case "h264_qsv": codec = "-c:v h264_qsv -preset medium -global_quality 24 -look_ahead 0 " + rate; return ",hwmap=derive_device=qsv,format=qsv";
+            default: codec = "-c:v libx264 -preset ultrafast -crf 23 " + rate; return ",hwdownload,format=bgra,format=yuv420p";
         }
-        return "libx264";
+    }
+
+    // Windows Graphics Capture hands out the picture the way an SDR monitor shows it, so clips look the same with HDR on or off.
+    // Desktop Duplication (fallback for older Windows) returns raw HDR values, which look washed out.
+    string CaptureSource(bool wgc)
+    {
+        var screens = Screen.AllScreens;
+        var area = screens[cfg.Monitor < screens.Length ? cfg.Monitor : 0].Bounds;
+        string monitor = ((ulong)MonitorFromPoint(new System.Drawing.Point(area.X + area.Width / 2, area.Y + area.Height / 2), 2).ToInt64()).ToString();
+        return wgc ? "gfxcapture=hmonitor=" + monitor + ":max_framerate=" + cfg.Fps + ":output_fmt=8bit"
+                   : "ddagrab=output_idx=" + cfg.Monitor + ":framerate=" + cfg.Fps;
+    }
+
+    // Tries the real chain (capture -> encoder) for a few frames and takes the first combination that works.
+    // The encoder chosen in the settings goes first; the others stay as fallback so recording never just fails.
+    string PickEncoder()
+    {
+        var order = Encoders.ToList();
+        if (order.Remove(cfg.Encoder)) order.Insert(0, cfg.Encoder);
+        foreach (bool wgc in new[] { true, false })
+            foreach (var enc in order)
+            {
+                if (stopping.WaitOne(0)) return null;
+                string codec, tail = Chain(enc, out codec); bool ok;
+                string err = FFmpeg.Run("-f lavfi -i \"" + CaptureSource(wgc) + tail + "\" -frames:v 3 " + codec + " -f null -", out ok, 10000);
+                if (ok) { useWgc = wgc; return enc; }
+                Log.Write("Geht auf diesem PC nicht: " + enc + (wgc ? "" : " mit Desktop Duplication") + " (" + err.Split('\n').Last().Trim() + ")");
+            }
+        return null;
     }
 
     void VideoLoop()
@@ -171,6 +213,7 @@ class Recorder : IDisposable
         string enc;
         try { enc = PickEncoder(); }
         catch (Exception e) { VideoStatus = "ffmpeg nicht gefunden"; Log.Write("ffmpeg startet nicht: " + e.Message); return; }
+        if (enc == null) { if (!stopping.WaitOne(0)) { VideoStatus = "keine Bildaufnahme möglich"; Log.Write("Keine Kombination aus Aufnahme und Encoder funktioniert."); } return; }
         Encoder = enc;
         Log.Write("Video-Encoder: " + enc);
         int run = 0;
@@ -186,23 +229,12 @@ class Recorder : IDisposable
 
     void VideoRun(string enc, int run)
     {
-        string rate = "-maxrate " + cfg.MaxMbit + "M -bufsize " + cfg.MaxMbit * 2 + "M -bf 0 -g " + cfg.Fps; // key frame every second, so clips can start close to the wanted moment
-        string codec =
-            enc == "h264_nvenc" ? "-c:v h264_nvenc -preset p4 -rc vbr -cq 24 -b:v 0 " + rate :
-            enc == "h264_amf" ? "-c:v h264_amf -quality balanced -rc vbr_peak -b:v " + cfg.MaxMbit / 2 + "M " + rate :
-            "-c:v libx264 -preset ultrafast -crf 23 " + rate;
-        string download = enc == "libx264" ? ",hwdownload,format=bgra,format=yuv420p" : "";
+        string codec, download = Chain(enc, out codec);
         // Every frame is stamped with the system clock: ddagrab's own stamps lose time when frames are skipped.
         // The fps filter then puts them on an even grid.
         double unix = Clock.UnixNow, qpc = Clock.Now;
         string pts = "setpts='(RTCTIME/1000000-" + unix.ToString("F6", CultureInfo.InvariantCulture) + ")/TB',fps=" + cfg.Fps;
-        // Windows Graphics Capture hands out the picture the way an SDR monitor shows it, so clips look the same with HDR on or off.
-        // Desktop Duplication (fallback for older Windows) returns raw HDR values, which look washed out.
-        var screens = Screen.AllScreens;
-        var area = screens[cfg.Monitor < screens.Length ? cfg.Monitor : 0].Bounds;
-        string monitor = ((ulong)MonitorFromPoint(new System.Drawing.Point(area.X + area.Width / 2, area.Y + area.Height / 2), 2).ToInt64()).ToString();
-        string source = useWgc ? "gfxcapture=hmonitor=" + monitor + ":max_framerate=" + cfg.Fps + ":output_fmt=8bit"
-                               : "ddagrab=output_idx=" + cfg.Monitor + ":framerate=" + cfg.Fps;
+        string source = CaptureSource(useWgc);
         Method = useWgc ? "Windows Graphics Capture (SDR, auch bei HDR-Monitor)" : "Desktop Duplication (bei HDR zu hell)";
         string args = "-copyts -f lavfi -i \"" + source + "," + pts + download + "\"" +
             " -fps_mode passthrough " + codec + " -an -f segment -segment_time 1 -reset_timestamps 1 -segment_format mpegts" +
@@ -264,7 +296,9 @@ class Recorder : IDisposable
     static void TryDelete(string f) { try { File.Delete(f); } catch (Exception e) { Log.Write("Löschen: " + e.Message); } }
 
     // Call at the moment the phrase was said. A second call while still waiting extends the same clip.
-    public void Clip(string reason)
+    public void Clip(string reason) { Clip(reason, cfg.BeforeSeconds, cfg.AfterSeconds); }
+
+    public void Clip(string reason, double before, double after)
     {
         double now = Clock.Now;
         lock (segments)
@@ -273,16 +307,16 @@ class Recorder : IDisposable
             if (open != null)
             {
                 // ponytail: extension capped at 60 s because the audio rings only have 180 s of slack
-                open.End = Math.Min(now + cfg.AfterSeconds, open.Start + cfg.BeforeSeconds + cfg.AfterSeconds + 60);
+                open.End = Math.Max(open.End, Math.Min(now + after, open.Start + cfg.BeforeSeconds + cfg.AfterSeconds + 60));
                 open.Reason += " + " + reason;
                 Log.Write("Clip verlängert durch " + reason);
                 return;
             }
-            var job = new PendingClip { Start = now - cfg.BeforeSeconds, End = now + cfg.AfterSeconds, Reason = reason };
+            var job = new PendingClip { Start = now - before, End = now + after, Reason = reason };
             jobs.Add(job);
             new Thread(() => Finish(job)).Start(); // foreground: closing the app does not kill a running cut
         }
-        Log.Write("Clip durch " + reason + ", nehme noch " + cfg.AfterSeconds + " s auf");
+        Log.Write("Clip durch " + reason + ", nehme noch " + after + " s auf");
     }
 
     void Finish(PendingClip job)

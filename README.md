@@ -3,11 +3,30 @@
 Nimmt im Hintergrund dauernd den Bildschirm auf und behält nur die letzten Minuten. Sagst du deinen Spruch
 (z. B. "clip that"), wird daraus ein Video. Läuft komplett lokal, ohne KI-Modell.
 
-## Starten
+## Download
+
+**[ClipRecorder-Setup.exe herunterladen](https://github.com/FidanML/clip-recorder/releases/latest/download/ClipRecorder-Setup.exe)** (ca. 90 MB, Windows 10 ab Version 2004 oder Windows 11)
+
+Setup starten, Ordner wählen, fertig. Beim ersten Start führt eine kurze Einführung bis zum ersten Clip.
+
+Die Datei ist nicht signiert. Windows zeigt deshalb "Der Computer wurde durch Windows geschützt";
+weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
+
+| Grafikkarte | Video wird berechnet von | Stand |
+|---|---|---|
+| Nvidia | Grafikkarte (NVENC) | getestet |
+| AMD | Grafikkarte (AMF) | eingebaut, noch nicht auf echter Hardware getestet |
+| Intel | Grafik (Quick Sync) | eingebaut, noch nicht auf echter Hardware getestet |
+| egal welche | Prozessor (x264) | getestet, kostet mehr Leistung |
+
+Das Programm probiert beim Start der Reihe nach aus, was auf dem PC wirklich funktioniert, und nimmt notfalls den Prozessor.
+Welcher Weg aktiv ist, steht auf der Seite "Bild".
+
+## Selbst bauen
+
 
 1. `build.cmd` ausführen (nutzt den C#-Compiler, der in Windows steckt)
-2. `bin\ClipRecorder.exe` starten
-3. **Spruch anlernen**: 5x sagen, danach 15 Sekunden normal reden
+2. `bin\ClipRecorder.exe` starten, die Einführung führt durch das Anlernen des Spruchs
 
 Braucht Windows 10 2004 oder neuer und `ffmpeg` (Version mit `ddagrab`) im PATH oder als `bin\ffmpeg.exe`.
 

@@ -7,7 +7,7 @@ using System.Speech.Synthesis;
 using System.Threading;
 
 // ClipRecorder.exe --selftest        ring buffer and phrase detector, no devices needed
-// ClipRecorder.exe --record DIR SEC  records SEC seconds for real and cuts the last 10 into DIR
+// ClipRecorder.exe --record DIR SEC [ENCODER]  records SEC seconds for real and cuts the last 10 into DIR
 static class SelfTest
 {
     static int failed;
@@ -145,15 +145,15 @@ static class SelfTest
         }
     }
 
-    public static int Record(string dir, int seconds)
+    public static int Record(string dir, int seconds, string encoder)
     {
-        var cfg = new Config { Folder = dir, BeforeSeconds = Math.Min(seconds, 10), AfterSeconds = 2 };
+        var cfg = new Config { Folder = dir, Encoder = encoder, BeforeSeconds = Math.Min(seconds, 10), AfterSeconds = 2 };
         string saved = null;
         using (var rec = new Recorder(cfg))
         {
             rec.ClipSaved += f => saved = f;
             Thread.Sleep(seconds * 1000);
-            Console.WriteLine("Video " + rec.VideoStatus + ", Puffer " + rec.Buffered.ToString("F1") + " s, Spiel " + rec.Game.Status +
+            Console.WriteLine("Video " + rec.VideoStatus + " (" + rec.Encoder + "), Puffer " + rec.Buffered.ToString("F1") + " s, Spiel " + rec.Game.Status +
                 ", " + cfg.VoiceApp + " " + rec.Voice.Status + ", Mikro " + rec.Mic.Status);
             rec.Clip("Test");
             for (int i = 0; i < 200 && saved == null; i++) Thread.Sleep(100);

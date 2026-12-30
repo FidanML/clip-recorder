@@ -24,6 +24,8 @@ public class Config
     public string MicId = "", VoiceApp = "Discord";
     public bool RecordGame = true, RecordVoice = true, RecordMic = true;
     public string ClipView = "grid"; public int ClipSort = 0;
+    public string Encoder = "auto"; // or one of Recorder.Encoders
+    public bool TutorialDone;
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
     public static readonly string Phrases = Path.Combine(Data, "phrases");
@@ -54,7 +56,7 @@ static class Program
     {
         SetProcessDPIAware();
         if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
-        if (args.Length == 3 && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]));
+        if ((args.Length == 3 || args.Length == 4) && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]), args.Length == 4 ? args[3] : "auto");
         if (args.Length == 2 && args[0] == "--analyze") { Console.WriteLine(ClipAnalysis.Run(args[1])); return 0; }
         bool first;
         using (new Mutex(true, "ClipRecorder.SingleInstance", out first))
@@ -84,6 +86,18 @@ static class Ui
     public static double Meter(float level) { return level < 0.001 ? 0 : Math.Max(0.03, Math.Min(1, 1 + 20 * Math.Log10(level) / 50)); }
     public static string Db(float level) { return level < 0.0005 ? "still" : (20 * Math.Log10(level)).ToString("F0") + " dB"; }
     public static double Scale { get { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96.0; } }
+
+    public static string EncoderName(string enc)
+    {
+        switch (enc)
+        {
+            case "h264_nvenc": return "Nvidia-Grafikkarte";
+            case "h264_amf": return "AMD-Grafikkarte";
+            case "h264_qsv": return "Intel-Grafik";
+            case "libx264": return "Prozessor";
+            default: return enc == "" ? "wird geprüft" : enc;
+        }
+    }
 
     public static string Size(long bytes) { return bytes >= 1000000000 ? (bytes / 1e9).ToString("0.0") + " GB" : bytes / 1000000 + " MB"; }
 
@@ -174,7 +188,7 @@ class Toast
     public void Close() { w.Close(); }
 }
 
-class Shell
+partial class Shell
 {
     readonly Config cfg = Config.Load();
     Recorder rec;
@@ -229,6 +243,7 @@ class Shell
         win.Show();
         Start();
         RefreshClips();
+        if (!cfg.TutorialDone) StartTour();
         app.Run();
     }
 
@@ -275,7 +290,8 @@ class Shell
 
         Get<Button>("BtnClip").Click += delegate { ClipNow("Knopf"); };
         Get<Button>("BtnFolder").Click += delegate { Directory.CreateDirectory(cfg.Folder); Process.Start("explorer.exe", "\"" + cfg.Folder + "\""); };
-        Get<Button>("BtnTeach").Click += delegate { Teach(); };
+        Get<Button>("BtnTeach").Click += delegate { Teach(win); };
+        Get<Button>("BtnTour").Click += delegate { StartTour(); };
         Get<Button>("BtnApply").Click += delegate { Apply(); };
         Get<Button>("BtnPickFolder").Click += delegate
         {
@@ -313,7 +329,12 @@ class Shell
         monitor.SelectedIndex = cfg.Monitor < monitor.Items.Count ? cfg.Monitor : 0;
         foreach (int f in new[] { 30, 60, 120 }.Union(new[] { cfg.Fps }).OrderBy(f => f)) fps.Items.Add(f);
         fps.SelectedItem = cfg.Fps;
+        var encoder = Get<ComboBox>("CmbEncoder");
+        encoder.Items.Add("Automatisch (empfohlen)");
+        foreach (var e in Recorder.Encoders) encoder.Items.Add(Ui.EncoderName(e) + (e == "libx264" ? " (kostet Leistung)" : ""));
+        encoder.SelectedIndex = Array.IndexOf(Recorder.Encoders, cfg.Encoder) + 1;
         SelectionChangedEventHandler picked = delegate { Dirty(); };
+        encoder.SelectionChanged += picked;
         mic.SelectionChanged += picked; monitor.SelectionChanged += picked; fps.SelectionChanged += picked;
 
         Get<TextBox>("TxtVoiceApp").Text = cfg.VoiceApp; Get<TextBox>("TxtFolder").Text = cfg.Folder;
@@ -348,6 +369,7 @@ class Shell
         string app = Get<TextBox>("TxtVoiceApp").Text.Trim();
         cfg.VoiceApp = app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app.Substring(0, app.Length - 4) : app;
         cfg.Folder = Get<TextBox>("TxtFolder").Text;
+        int enc = Get<ComboBox>("CmbEncoder").SelectedIndex; cfg.Encoder = enc > 0 ? Recorder.Encoders[enc - 1] : "auto";
         cfg.Save();
         Get<Border>("ApplyBar").Visibility = Visibility.Collapsed;
         Start();
@@ -366,6 +388,7 @@ class Shell
                 System.Media.SystemSounds.Asterisk.Play();
                 toast.Show("Clip gespeichert", Path.GetFileName(f), cfg.Monitor);
                 RefreshClips();
+                TourSaved(f);
             });
             LoadPhrases();
         }
@@ -386,6 +409,7 @@ class Shell
     void ClipNow(string reason)
     {
         if (rec == null) return;
+        if (TourTriggered(reason)) return;
         rec.Clip(reason);
         toast.Show("Clip läuft", cfg.AfterSeconds > 0 ? "Nehme noch " + Ui.Length(cfg.AfterSeconds) + " auf" : "Wird gespeichert", cfg.Monitor);
     }
@@ -422,11 +446,11 @@ class Shell
         if (phrases.Count > 0 && rec != null) listener = new PhraseListener(rec.Mic.Ring, phrases, () => sensitivity / 100.0, why => OnUi(() => ClipNow(why)));
     }
 
-    void Teach()
+    void Teach(Window owner)
     {
         if (rec == null) return;
         if (listener != null) { listener.Dispose(); listener = null; } // must not clip while practising
-        new TeachDialog(rec.Mic).Show(win);
+        new TeachDialog(rec.Mic).Show(owner);
         LoadPhrases();
     }
 
@@ -566,6 +590,7 @@ class Shell
         Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill = Ui.Brush(ok ? "Accent" : "Muted");
         Get<TextBlock>("BufferText").Text = "Puffer " + Ui.Time(have) + " von " + Ui.Time(cfg.BeforeSeconds);
         Get<ProgressBar>("BufferBar").Value = have / cfg.BeforeSeconds;
+        TourTick();
         if (playing != null)
         {
             var player = Get<MediaElement>("Player"); var seek = Get<Slider>("SliderSeek");
@@ -592,6 +617,11 @@ class Shell
             };
             show("Game", r.Game); show("Voice", r.Voice); show("Mic", r.Mic);
             Get<TextBlock>("TxtPrograms").Text = r.Game.Info;
+        }
+        else if (page == "Video")
+        {
+            Get<TextBlock>("EncoderNow").Text = r.Encoder == "" ? "Wird gerade geprüft …"
+                : "Gerade aktiv: " + Ui.EncoderName(r.Encoder) + (cfg.Encoder != "auto" && cfg.Encoder != r.Encoder ? ". Die gewählte Art geht auf diesem PC nicht." : ".");
         }
         else if (page == "Phrase")
         {
@@ -629,7 +659,7 @@ class Shell
         var screens = WF.Screen.AllScreens;
         var area = screens[cfg.Monitor < screens.Length ? cfg.Monitor : 0].Bounds;
         row("Bild", r.VideoStatus + ", " + area.Width + " x " + area.Height + ", " + cfg.Fps + " Bilder/s");
-        row("Aufnahmeweg", r.Method + ", Encoder " + r.Encoder);
+        row("Aufnahmeweg", r.Method + ", Encoder " + r.Encoder + " (" + Ui.EncoderName(r.Encoder) + ")");
         row("Puffer", r.Stats());
         row("Clip-Länge", cfg.BeforeSeconds + " s davor, " + cfg.AfterSeconds + " s danach, offene Clips: " + r.Pending);
         row("Neustarts Bild", r.Restarts + (r.LastError == "" ? "" : ", letzter Fehler: " + r.LastError));
