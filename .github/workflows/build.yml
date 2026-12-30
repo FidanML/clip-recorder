@@ -30,6 +30,7 @@ jobs:
       - name: Selbsttest
         shell: cmd
         continue-on-error: true
+        timeout-minutes: 3
         run: bin\ClipRecorder.exe --selftest > selftest.txt & type selftest.txt
 
       - uses: actions/upload-artifact@v4
