@@ -1,0 +1,739 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Xml.Serialization;
+using WF = System.Windows.Forms;
+
+public class Config
+{
+    public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
+    public int BeforeSeconds = 300, AfterSeconds = 30, Fps = 60, Monitor = 0, MaxMbit = 30, Sensitivity = 50;
+    public string MicId = "", VoiceApp = "Discord";
+    public bool RecordGame = true, RecordVoice = true, RecordMic = true;
+
+    public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+    public static readonly string Phrases = Path.Combine(Data, "phrases");
+    static readonly string file = Path.Combine(Data, "config.xml");
+
+    public static Config Load()
+    {
+        try { using (var s = File.OpenRead(file)) return (Config)new XmlSerializer(typeof(Config)).Deserialize(s); }
+        catch (Exception e)
+        {
+            if (!(e is FileNotFoundException || e is DirectoryNotFoundException)) Log.Write("Einstellungen unlesbar, nehme Standard: " + e.Message);
+            return new Config();
+        }
+    }
+    public void Save()
+    {
+        Directory.CreateDirectory(Data);
+        using (var s = File.Create(file)) new XmlSerializer(typeof(Config)).Serialize(s, this);
+    }
+}
+
+static class Program
+{
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        SetProcessDPIAware();
+        if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
+        if (args.Length == 3 && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]));
+        if (args.Length == 2 && args[0] == "--analyze") { Console.WriteLine(ClipAnalysis.Run(args[1])); return 0; }
+        bool first;
+        using (new Mutex(true, "ClipRecorder.SingleInstance", out first))
+        {
+            if (!first) { MessageBox.Show("Clip Recorder läuft schon (Symbol unten rechts neben der Uhr)."); return 0; }
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add((ResourceDictionary)Ui.Load("Theme.xaml"));
+            app.DispatcherUnhandledException += (s, e) => { Log.Write("Fehler in der Oberfläche: " + e.Exception); e.Handled = true; };
+            new Shell().Run(app);
+        }
+        return 0;
+    }
+}
+
+static class Ui
+{
+    public static object Load(string name) { using (var s = typeof(Ui).Assembly.GetManifestResourceStream(name)) return XamlReader.Load(s); }
+    public static Brush Brush(string key) { return (Brush)Application.Current.Resources[key]; }
+    public static Style Style(string key) { return (Style)Application.Current.Resources[key]; }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    public static void DarkTitle(Window w) { int on = 1; DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 20, ref on, 4); }
+
+    public static string Time(double s) { var t = TimeSpan.FromSeconds(Math.Round(s)); return (int)t.TotalMinutes + ":" + t.Seconds.ToString("00"); }
+    public static string Length(int seconds) { return seconds < 60 ? seconds + " s" : seconds % 60 == 0 ? seconds / 60 + " min" : (seconds / 60.0).ToString("0.0") + " min"; }
+    // 50 dB scale, so quiet sound is still visible.
+    public static double Meter(float level) { return level < 0.001 ? 0 : Math.Max(0.03, Math.Min(1, 1 + 20 * Math.Log10(level) / 50)); }
+    public static string Db(float level) { return level < 0.0005 ? "still" : (20 * Math.Log10(level)).ToString("F0") + " dB"; }
+    public static double Scale { get { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96.0; } }
+
+    public static System.Drawing.Icon Icon()
+    {
+        var b = new System.Drawing.Bitmap(32, 32);
+        using (var g = System.Drawing.Graphics.FromImage(b))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(20, 21, 24))) g.FillEllipse(back, 1, 1, 30, 30);
+            using (var dot = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 90, 54))) g.FillEllipse(dot, 9, 9, 14, 14);
+        }
+        return System.Drawing.Icon.FromHandle(b.GetHicon());
+    }
+}
+
+// Small notice in the corner of the captured monitor. Never takes focus and is invisible to the recording.
+class Toast
+{
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, int affinity);
+
+    readonly Window w;
+    readonly TextBlock title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 14 }, sub = new TextBlock { Margin = new Thickness(0, 2, 0, 0) };
+    readonly DispatcherTimer hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+
+    public Toast()
+    {
+        title.Foreground = Ui.Brush("Text"); sub.Foreground = Ui.Brush("Muted");
+        var text = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
+        text.Children.Add(title); text.Children.Add(sub);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.Brush("Accent"), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(text);
+        w = new Window
+        {
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
+            ShowActivated = false, Focusable = false, IsHitTestVisible = false, SizeToContent = SizeToContent.WidthAndHeight,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 13,
+            Content = new Border { Background = new SolidColorBrush(Color.FromArgb(240, 20, 21, 24)), BorderBrush = Ui.Brush("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 20, 12), Child = row }
+        };
+        w.SourceInitialized += delegate
+        {
+            IntPtr h = new WindowInteropHelper(w).Handle;
+            SetWindowLongPtr(h, -20, new IntPtr(GetWindowLongPtr(h, -20).ToInt64() | 0x08000000 | 0x20 | 0x80)); // no focus, click-through, no taskbar
+            SetWindowDisplayAffinity(h, 0x11); // excluded from capture
+        };
+        hide.Tick += delegate { hide.Stop(); w.Hide(); };
+    }
+
+    public void Show(string head, string line, int monitor)
+    {
+        title.Text = head; sub.Text = line;
+        var screens = WF.Screen.AllScreens;
+        var area = screens[monitor < screens.Length ? monitor : 0].Bounds;
+        double scale = Ui.Scale;
+        w.Show();
+        w.UpdateLayout();
+        w.Left = area.Right / scale - w.ActualWidth - 24; w.Top = area.Top / scale + 24;
+        hide.Stop(); hide.Start();
+    }
+
+    public void Close() { w.Close(); }
+}
+
+class Shell
+{
+    readonly Config cfg = Config.Load();
+    Recorder rec;
+    PhraseListener listener;
+    List<Phrase> phrases = new List<Phrase>();
+    volatile int sensitivity;
+    List<KeyValuePair<string, string>> mics = new List<KeyValuePair<string, string>>();
+    readonly HashSet<string> thumbTried = new HashSet<string>();
+    readonly Dictionary<string, ProgressBar> phraseMeters = new Dictionary<string, ProgressBar>();
+    readonly Dictionary<string, TextBlock> phraseNotes = new Dictionary<string, TextBlock>();
+
+    Window win; Toast toast; WF.NotifyIcon tray;
+    readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+    bool quitting, loading = true;
+    string page = "Start";
+    double cpuAt, cpuApp, cpuFf; string cpuText = "";
+    string playing; bool paused, seekFromCode; double resumeAt;
+
+    T Get<T>(string name) where T : class { return (T)win.FindName(name); }
+    void OnUi(Action a) { win.Dispatcher.BeginInvoke(a); }
+
+    public void Run(Application app)
+    {
+        win = (Window)Ui.Load("Main.xaml");
+        var icon = Ui.Icon();
+        win.Icon = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        win.SourceInitialized += delegate { Ui.DarkTitle(win); };
+        toast = new Toast();
+        Wire();
+
+        tray = new WF.NotifyIcon { Icon = icon, Text = "Clip Recorder", Visible = true };
+        tray.DoubleClick += delegate { ShowWindow(); };
+        tray.ContextMenu = new WF.ContextMenu(new[] {
+            new WF.MenuItem("Öffnen", delegate { ShowWindow(); }),
+            new WF.MenuItem("Jetzt clippen", delegate { ClipNow("Knopf"); }),
+            new WF.MenuItem("Beenden", delegate { Quit(); }) });
+
+        try { Get<TextBox>("TxtLog").Text = string.Join("\r\n", File.ReadAllLines(Log.FilePath).Reverse().Take(60).Reverse()) + "\r\n"; } catch (IOException) { }
+        Log.Line += s => OnUi(() => { var box = Get<TextBox>("TxtLog"); if (box.Text.Length > 60000) box.Text = box.Text.Substring(30000); box.AppendText(s + "\r\n"); box.ScrollToEnd(); });
+        win.PreviewKeyDown += (s, e) => { if (e.Key != System.Windows.Input.Key.Escape || playing == null) return; e.Handled = true; if (Get<TextBox>("PlayerName").Visibility == Visibility.Visible) EndRename(); else ClosePlayer(); };
+        win.Closing += (s, e) =>
+        {
+            ClosePlayer();
+            if (quitting) return;
+            e.Cancel = true; win.Hide();
+            tray.ShowBalloonTip(3000, "Clip Recorder", "Läuft weiter. Beenden: Rechtsklick auf dieses Symbol.", WF.ToolTipIcon.Info);
+        };
+        timer.Tick += delegate { Tick(); };
+        timer.Start();
+        win.Show();
+        Start();
+        RefreshClips();
+        app.Run();
+    }
+
+    void ShowWindow() { win.Show(); win.WindowState = WindowState.Normal; win.Activate(); }
+
+    void Quit()
+    {
+        quitting = true; timer.Stop(); cfg.Save(); Stop();
+        tray.Visible = false; tray.Dispose(); toast.Close();
+        Application.Current.Shutdown();
+    }
+
+    // ---------- wiring
+
+    void Wire()
+    {
+        var pages = new[] { "Start", "Phrase", "Audio", "Video", "Diag" };
+        foreach (var p in pages)
+        {
+            string name = p;
+            Get<RadioButton>("Nav" + p).Checked += delegate
+            {
+                foreach (var q in pages) Get<FrameworkElement>("Page" + q).Visibility = q == name ? Visibility.Visible : Visibility.Collapsed;
+                page = name;
+            };
+        }
+        var player = Get<MediaElement>("Player"); var seek = Get<Slider>("SliderSeek"); var volume = Get<Slider>("SliderVolume");
+        Get<Button>("BtnBack").Click += delegate { ClosePlayer(); };
+        Get<Button>("BtnPlay").Click += delegate
+        {
+            if (paused && player.NaturalDuration.HasTimeSpan && player.Position >= player.NaturalDuration.TimeSpan) player.Position = TimeSpan.Zero; // again from the start
+            paused = !paused;
+            if (paused) player.Pause(); else player.Play();
+            Get<Button>("BtnPlay").Content = paused ? "Abspielen" : "Pause";
+        };
+        Get<Button>("BtnReveal").Click += delegate { if (playing != null) Process.Start("explorer.exe", "/select,\"" + playing + "\""); };
+        Get<Button>("BtnDelete").Click += delegate { DeletePlaying(); };
+        Get<Button>("BtnRename").Click += delegate { Rename(); };
+        Get<TextBox>("PlayerName").KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Rename(); e.Handled = true; } };
+        seek.ValueChanged += delegate { if (!seekFromCode) player.Position = TimeSpan.FromSeconds(seek.Value); };
+        volume.ValueChanged += delegate { player.Volume = volume.Value; };
+        player.MediaOpened += delegate { if (resumeAt > 0) { player.Position = TimeSpan.FromSeconds(resumeAt); resumeAt = 0; return; } Log.Write("Spiele ab: " + Path.GetFileName(playing) + " (" + Ui.Time(player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0) + ")"); };
+        player.MediaEnded += delegate { player.Pause(); paused = true; Get<Button>("BtnPlay").Content = "Abspielen"; };
+        player.MediaFailed += (s, e) => { Log.Write("Abspielen fehlgeschlagen: " + e.ErrorException.Message); Get<TextBlock>("PlayerTitle").Text = "Lässt sich hier nicht abspielen: " + e.ErrorException.Message; };
+
+        Get<Button>("BtnClip").Click += delegate { ClipNow("Knopf"); };
+        Get<Button>("BtnFolder").Click += delegate { Directory.CreateDirectory(cfg.Folder); Process.Start("explorer.exe", "\"" + cfg.Folder + "\""); };
+        Get<Button>("BtnTeach").Click += delegate { Teach(); };
+        Get<Button>("BtnApply").Click += delegate { Apply(); };
+        Get<Button>("BtnPickFolder").Click += delegate
+        {
+            using (var d = new WF.FolderBrowserDialog { SelectedPath = Get<TextBox>("TxtFolder").Text })
+                if (d.ShowDialog() == WF.DialogResult.OK) { Get<TextBox>("TxtFolder").Text = d.SelectedPath; Dirty(); }
+        };
+        Get<Button>("BtnAnalyze").Click += delegate { Analyze(); };
+        Get<Button>("BtnTriggers").Click += delegate { Directory.CreateDirectory(Log.Triggers); Process.Start("explorer.exe", "\"" + Log.Triggers + "\""); };
+        Get<Button>("BtnLog").Click += delegate { if (File.Exists(Log.FilePath)) Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); };
+        Get<Button>("BtnCopy").Click += delegate { Clipboard.SetText(Facts() + "\r\n" + Get<TextBox>("TxtLog").Text); };
+
+        var before = Get<Slider>("SliderBefore"); var after = Get<Slider>("SliderAfter"); var mbit = Get<Slider>("SliderMbit"); var sens = Get<Slider>("SliderSens");
+        before.Value = Math.Max(0.5, Math.Min(30, cfg.BeforeSeconds / 60.0)); after.Value = Math.Min(120, cfg.AfterSeconds); mbit.Value = Math.Max(5, Math.Min(100, cfg.MaxMbit));
+        sens.Value = Math.Max(0, Math.Min(100, cfg.Sensitivity)); sensitivity = (int)sens.Value;
+        RoutedPropertyChangedEventHandler<double> changed = delegate { Labels(); Dirty(); };
+        before.ValueChanged += changed; after.ValueChanged += changed; mbit.ValueChanged += changed;
+        sens.ValueChanged += delegate { sensitivity = cfg.Sensitivity = (int)sens.Value; }; // live, no restart
+
+        // Which sources end up in a clip is decided when it is cut, so these are live too.
+        Action<string, Func<bool>, Action<bool>> toggle = (name, get, set) =>
+        {
+            var box = Get<CheckBox>(name); box.IsChecked = get();
+            box.Click += delegate { set(box.IsChecked == true); cfg.Save(); };
+        };
+        toggle("SwGame", () => cfg.RecordGame, v => cfg.RecordGame = v);
+        toggle("SwVoice", () => cfg.RecordVoice, v => cfg.RecordVoice = v);
+        toggle("SwMic", () => cfg.RecordMic, v => cfg.RecordMic = v);
+
+        var mic = Get<ComboBox>("CmbMic"); var monitor = Get<ComboBox>("CmbMonitor"); var fps = Get<ComboBox>("CmbFps");
+        mic.Items.Add("Windows-Standard");
+        try { mics = Wasapi.Mics(); } catch (Exception e) { Log.Write("Mikrofone: " + e.Message); }
+        foreach (var m in mics) mic.Items.Add(m.Value);
+        mic.SelectedIndex = mics.FindIndex(m => m.Key == cfg.MicId) + 1;
+        foreach (var s in WF.Screen.AllScreens) monitor.Items.Add(s.Bounds.Width + " x " + s.Bounds.Height + (s.Primary ? " (Hauptmonitor)" : ""));
+        monitor.SelectedIndex = cfg.Monitor < monitor.Items.Count ? cfg.Monitor : 0;
+        foreach (int f in new[] { 30, 60, 120 }.Union(new[] { cfg.Fps }).OrderBy(f => f)) fps.Items.Add(f);
+        fps.SelectedItem = cfg.Fps;
+        SelectionChangedEventHandler picked = delegate { Dirty(); };
+        mic.SelectionChanged += picked; monitor.SelectionChanged += picked; fps.SelectionChanged += picked;
+
+        Get<TextBox>("TxtVoiceApp").Text = cfg.VoiceApp; Get<TextBox>("TxtFolder").Text = cfg.Folder;
+        Get<TextBox>("TxtVoiceApp").TextChanged += delegate { Dirty(); };
+        Labels();
+        loading = false;
+    }
+
+    void Labels()
+    {
+        int before = (int)(Get<Slider>("SliderBefore").Value * 60), after = (int)Get<Slider>("SliderAfter").Value, mbit = (int)Get<Slider>("SliderMbit").Value;
+        Get<TextBlock>("LblBefore").Text = Ui.Length(before);
+        Get<TextBlock>("LblAfter").Text = Ui.Length(after);
+        Get<TextBlock>("LblMbit").Text = mbit + " Mbit/s, ein Clip höchstens " + (mbit * (before + after) / 8000.0).ToString("0.0") + " GB";
+    }
+
+    void Dirty() { if (!loading) Get<Border>("ApplyBar").Visibility = Visibility.Visible; }
+
+    void Apply()
+    {
+        Stop(); // uses the old settings until everything is written
+        cfg.BeforeSeconds = (int)(Get<Slider>("SliderBefore").Value * 60); cfg.AfterSeconds = (int)Get<Slider>("SliderAfter").Value; cfg.MaxMbit = (int)Get<Slider>("SliderMbit").Value;
+        cfg.Fps = (int)Get<ComboBox>("CmbFps").SelectedItem; cfg.Monitor = Math.Max(0, Get<ComboBox>("CmbMonitor").SelectedIndex);
+        int mic = Get<ComboBox>("CmbMic").SelectedIndex; cfg.MicId = mic > 0 ? mics[mic - 1].Key : "";
+        string app = Get<TextBox>("TxtVoiceApp").Text.Trim();
+        cfg.VoiceApp = app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app.Substring(0, app.Length - 4) : app;
+        cfg.Folder = Get<TextBox>("TxtFolder").Text;
+        cfg.Save();
+        Get<Border>("ApplyBar").Visibility = Visibility.Collapsed;
+        Start();
+        RefreshClips();
+    }
+
+    // ---------- recorder
+
+    void Start()
+    {
+        try
+        {
+            rec = new Recorder(cfg);
+            rec.ClipSaved += f => OnUi(() =>
+            {
+                System.Media.SystemSounds.Asterisk.Play();
+                toast.Show("Clip gespeichert", Path.GetFileName(f), cfg.Monitor);
+                RefreshClips();
+            });
+            LoadPhrases();
+        }
+        catch (Exception e) { rec = null; Log.Write("Start fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Aufnahme startet nicht"); }
+    }
+
+    void Stop()
+    {
+        if (listener != null) { listener.Dispose(); listener = null; }
+        if (rec != null)
+        {
+            System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+            rec.Dispose(); rec = null;
+            System.Windows.Input.Mouse.OverrideCursor = null;
+        }
+    }
+
+    void ClipNow(string reason)
+    {
+        if (rec == null) return;
+        rec.Clip(reason);
+        toast.Show("Clip läuft", cfg.AfterSeconds > 0 ? "Nehme noch " + Ui.Length(cfg.AfterSeconds) + " auf" : "Wird gespeichert", cfg.Monitor);
+    }
+
+    void LoadPhrases()
+    {
+        if (listener != null) { listener.Dispose(); listener = null; }
+        phrases = Phrase.LoadAll(Config.Phrases);
+        var panel = Get<StackPanel>("PhrasePanel");
+        panel.Children.Clear(); phraseMeters.Clear(); phraseNotes.Clear();
+        foreach (var p in phrases)
+        {
+            string name = p.Name;
+            var del = new Button { Content = "Löschen", Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            del.Click += delegate
+            {
+                if (MessageBox.Show(win, "Spruch \"" + name + "\" löschen?", "Löschen", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                Directory.Delete(Path.Combine(Config.Phrases, name), true);
+                LoadPhrases();
+            };
+            DockPanel.SetDock(del, Dock.Right);
+            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            head.Children.Add(new TextBlock { Text = "„" + name + "“", FontSize = 16, FontWeight = FontWeights.SemiBold });
+            head.Children.Add(new TextBlock { Text = p.Reliable ? "sitzt gut" : "unsicher, besser neu anlernen", Foreground = Ui.Brush(p.Reliable ? "Good" : "Accent"), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            var meter = new ProgressBar { Style = Ui.Style("Meter"), Margin = new Thickness(0, 12, 0, 6) };
+            var note = new TextBlock { Style = Ui.Style("Sub") };
+            var body = new StackPanel();
+            body.Children.Add(head); body.Children.Add(meter); body.Children.Add(note);
+            var row = new DockPanel();
+            row.Children.Add(del); row.Children.Add(body);
+            panel.Children.Add(new Border { Style = Ui.Style("CardBox"), Child = row });
+            phraseMeters[name] = meter; phraseNotes[name] = note;
+        }
+        if (phrases.Count > 0 && rec != null) listener = new PhraseListener(rec.Mic.Ring, phrases, () => sensitivity / 100.0, why => OnUi(() => ClipNow(why)));
+    }
+
+    void Teach()
+    {
+        if (rec == null) return;
+        if (listener != null) { listener.Dispose(); listener = null; } // must not clip while practising
+        new TeachDialog(rec.Mic).Show(win);
+        LoadPhrases();
+    }
+
+    // ---------- player
+
+    void OpenPlayer(string file, string title)
+    {
+        var player = Get<MediaElement>("Player");
+        playing = file; paused = false;
+        Get<TextBlock>("PlayerTitle").Text = title;
+        Get<Button>("BtnPlay").Content = "Pause";
+        Get<Grid>("PlayerView").Visibility = Visibility.Visible;
+        player.Volume = Get<Slider>("SliderVolume").Value;
+        player.Source = new Uri(file);
+        player.Play();
+    }
+
+    void ClosePlayer()
+    {
+        if (playing == null) return;
+        var player = Get<MediaElement>("Player");
+        player.Stop(); player.Close(); player.Source = null; // lets go of the file
+        playing = null;
+        EndRename();
+        Get<Grid>("PlayerView").Visibility = Visibility.Collapsed;
+    }
+
+    void EndRename()
+    {
+        Get<TextBox>("PlayerName").Visibility = Visibility.Collapsed;
+        Get<TextBlock>("PlayerTitle").Visibility = Visibility.Visible;
+        Get<Button>("BtnRename").Content = "Umbenennen";
+    }
+
+    // First press shows the name field, second press (or Enter) renames the file.
+    void Rename()
+    {
+        if (playing == null) return;
+        var box = Get<TextBox>("PlayerName");
+        if (box.Visibility != Visibility.Visible)
+        {
+            box.Text = Path.GetFileNameWithoutExtension(playing);
+            box.Visibility = Visibility.Visible; Get<TextBlock>("PlayerTitle").Visibility = Visibility.Collapsed;
+            Get<Button>("BtnRename").Content = "Speichern";
+            box.Focus(); box.SelectAll();
+            return;
+        }
+        string old = playing, name = string.Concat(box.Text.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
+        string target = Path.Combine(Path.GetDirectoryName(old), name + ".mp4");
+        EndRename();
+        if (name == "" || string.Equals(target, old, StringComparison.OrdinalIgnoreCase)) return;
+        if (File.Exists(target)) { MessageBox.Show(win, "Einen Clip mit diesem Namen gibt es schon.", "Umbenennen"); return; }
+        var player = Get<MediaElement>("Player");
+        double at = player.Position.TotalSeconds;
+        player.Stop(); player.Close(); player.Source = null; // the file must be free to be renamed
+        try
+        {
+            for (int i = 0; ; i++)
+                try { File.Move(old, target); break; }
+                catch (IOException) { if (i == 20) throw; Thread.Sleep(100); }
+            string thumbs = Path.Combine(cfg.Folder, ".buffer", "thumbs");
+            foreach (var ext in new[] { ".jpg", ".txt" })
+                if (File.Exists(Path.Combine(thumbs, Path.GetFileNameWithoutExtension(old) + ext))) File.Move(Path.Combine(thumbs, Path.GetFileNameWithoutExtension(old) + ext), Path.Combine(thumbs, name + ext));
+            Log.Write("Umbenannt: " + Path.GetFileName(old) + " -> " + name + ".mp4");
+        }
+        catch (Exception e) { Log.Write("Umbenennen fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Umbenennen fehlgeschlagen"); target = old; name = Get<TextBlock>("PlayerTitle").Text; }
+        resumeAt = Math.Max(0.01, at);
+        OpenPlayer(target, name);
+        RefreshClips();
+    }
+
+    void DeletePlaying()
+    {
+        string file = playing;
+        if (file == null || MessageBox.Show(win, "Diesen Clip löschen? Er landet im Papierkorb.", "Clip löschen", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        ClosePlayer();
+        try
+        {
+            for (int i = 0; ; i++) // the player needs a moment to release the file
+                try { Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin); break; }
+                catch (IOException) { if (i == 20) throw; Thread.Sleep(100); }
+            string thumb = Path.Combine(cfg.Folder, ".buffer", "thumbs", Path.GetFileNameWithoutExtension(file));
+            File.Delete(thumb + ".jpg"); File.Delete(thumb + ".txt");
+            Log.Write("In den Papierkorb: " + Path.GetFileName(file));
+        }
+        catch (Exception e) { Log.Write("Löschen fehlgeschlagen: " + e.Message); MessageBox.Show(win, e.Message, "Löschen fehlgeschlagen"); }
+        RefreshClips();
+    }
+
+    // ---------- live display
+
+    void Tick()
+    {
+        var r = rec;
+        bool ok = r != null && r.VideoStatus == "ok";
+        string state = r == null ? "Gestoppt" : r.Pending > 0 ? "Clip wird gespeichert" : ok ? "Aufnahme läuft" : "Bild: " + r.VideoStatus;
+        double have = r == null ? 0 : Math.Min(r.Buffered, cfg.BeforeSeconds);
+        Get<TextBlock>("StatusText").Text = state;
+        Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill = Ui.Brush(ok ? "Accent" : "Muted");
+        Get<TextBlock>("BufferText").Text = "Puffer " + Ui.Time(have) + " von " + Ui.Time(cfg.BeforeSeconds);
+        Get<ProgressBar>("BufferBar").Value = have / cfg.BeforeSeconds;
+        if (playing != null)
+        {
+            var player = Get<MediaElement>("Player"); var seek = Get<Slider>("SliderSeek");
+            double total = player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0, at = player.Position.TotalSeconds;
+            seekFromCode = true; seek.Maximum = Math.Max(1, total); seek.Value = at; seekFromCode = false;
+            Get<TextBlock>("PlayerTime").Text = Ui.Time(at) + " / " + Ui.Time(total);
+        }
+        if (r == null) return;
+
+        if (page == "Start")
+        {
+            Get<TextBlock>("Headline").Text = state;
+            string span = Ui.Length(cfg.BeforeSeconds) + " davor und " + Ui.Length(cfg.AfterSeconds) + " danach";
+            Get<TextBlock>("Subline").Text = phrases.Count == 0
+                ? "Noch kein Spruch angelernt. Clippen geht bis dahin über den Knopf. Gespeichert werden " + span + "."
+                : "Sag " + string.Join(" oder ", phrases.Select(p => "„" + p.Name + "“")) + ". Gespeichert werden " + span + ".";
+        }
+        else if (page == "Audio")
+        {
+            Action<string, AudioSource> show = (key, a) =>
+            {
+                Get<ProgressBar>("Meter" + key).Value = a == null ? 0 : Ui.Meter(a.Level);
+                Get<TextBlock>("St" + key).Text = a == null ? "keine Sprach-App eingestellt" : a.Status != "ok" ? a.Status : a.Level > 0.01 ? "Ton da" : "still";
+            };
+            show("Game", r.Game); show("Voice", r.Voice); show("Mic", r.Mic);
+            Get<TextBlock>("TxtPrograms").Text = r.Game.Info;
+        }
+        else if (page == "Phrase")
+        {
+            var l = listener;
+            if (l != null)
+                foreach (var m in l.Meters)
+                {
+                    if (!phraseMeters.ContainsKey(m.Name)) continue;
+                    // Full bar = identical, the trigger point sits at half.
+                    phraseMeters[m.Name].Value = m.Now >= 99 || m.Limit <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - m.Now / (2 * m.Limit)));
+                    phraseMeters[m.Name].Foreground = Ui.Brush(m.Now <= m.Limit ? "Accent" : "Good");
+                    phraseNotes[m.Name].Text = m.Now >= 99 ? "Wartet auf Sprache. Löst aus, sobald der Balken über die Hälfte geht."
+                        : "Abstand " + m.Now.ToString("F1") + ", löst aus unter " + m.Limit.ToString("F1");
+                }
+        }
+        else if (page == "Diag")
+        {
+            Get<TextBlock>("TxtFacts").Text = Facts();
+            DrawGraph();
+        }
+    }
+
+    string Facts()
+    {
+        var r = rec;
+        if (r == null) return "Aufnahme läuft nicht";
+        if (Clock.Now - cpuAt > 1)
+        {
+            double app = Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds, ff = r.FfmpegCpu, dt = Clock.Now - cpuAt;
+            if (cpuAt > 0 && ff >= cpuFf) cpuText = "App " + ((app - cpuApp) / dt * 100).ToString("F0") + " %, ffmpeg " + ((ff - cpuFf) / dt * 100).ToString("F0") + " % von einem Kern";
+            cpuAt = Clock.Now; cpuApp = app; cpuFf = ff;
+        }
+        var sb = new StringBuilder();
+        Action<string, string> row = (k, v) => sb.AppendLine(k.PadRight(15) + v);
+        var screens = WF.Screen.AllScreens;
+        var area = screens[cfg.Monitor < screens.Length ? cfg.Monitor : 0].Bounds;
+        row("Bild", r.VideoStatus + ", " + area.Width + " x " + area.Height + ", " + cfg.Fps + " Bilder/s");
+        row("Aufnahmeweg", r.Method + ", Encoder " + r.Encoder);
+        row("Puffer", r.Stats());
+        row("Clip-Länge", cfg.BeforeSeconds + " s davor, " + cfg.AfterSeconds + " s danach, offene Clips: " + r.Pending);
+        row("Neustarts Bild", r.Restarts + (r.LastError == "" ? "" : ", letzter Fehler: " + r.LastError));
+        row("Rechenlast", cpuText);
+        sb.AppendLine();
+        row("Mikrofon", Ui.Db(r.Mic.Level).PadRight(9) + r.Mic.Status);
+        row(cfg.VoiceApp == "" ? "Sprach-App" : cfg.VoiceApp, r.Voice == null ? "aus" : Ui.Db(r.Voice.Level).PadRight(9) + r.Voice.Status);
+        row("Spiel-Spur", Ui.Db(r.Game.Level).PadRight(9) + r.Game.Status);
+        foreach (var tap in r.Game.Levels()) row("", "  " + Ui.Db(tap.Value).PadRight(9) + tap.Key);
+        sb.AppendLine();
+        var l = listener;
+        if (l == null) sb.AppendLine("Kein Spruch aktiv");
+        else
+            foreach (var m in l.Meters)
+            {
+                var p = phrases.FirstOrDefault(q => q.Name == m.Name);
+                row("Spruch", "\"" + m.Name + "\" jetzt " + (m.Now >= 99 ? "still" : m.Now.ToString("F2")) + ", bester in 10 s " + (m.Best >= 99 ? "-" : m.Best.ToString("F2")) + ", löst aus unter " + m.Limit.ToString("F2"));
+                if (p != null) row("", "Training: eigene Aufnahmen bis " + p.WorstOwn.ToString("F2") + ", normales Reden ab " + p.BestOther.ToString("F2") + (p.Reliable ? " (gut)" : " (unsicher)"));
+            }
+        return sb.ToString();
+    }
+
+    // Score over time. Low = close to the phrase, so the curve dips under the dashed limit when it triggers.
+    void DrawGraph()
+    {
+        var canvas = Get<Canvas>("Graph");
+        canvas.Children.Clear();
+        var l = listener;
+        double w = canvas.ActualWidth, h = canvas.ActualHeight;
+        if (l == null || l.Meters.Count == 0 || w < 10) { Get<TextBlock>("GraphNow").Text = "kein Spruch aktiv"; return; }
+        var m = l.Meters[0];
+        const double Top = 8; // anything above is "nothing like it"
+        Func<double, double> y = d => h - 2 - Math.Min(d, Top) / Top * (h - 4);
+        canvas.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = w, Y1 = y(m.Limit), Y2 = y(m.Limit), Stroke = Ui.Brush("Accent"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 4 } });
+        var line = new System.Windows.Shapes.Polyline { Stroke = Ui.Brush("Text"), StrokeThickness = 1.5 };
+        int size = m.History.Length, n = Math.Min(m.Count, size);
+        for (int i = 0; i < n; i++) line.Points.Add(new Point(w - (n - 1 - i) * w / (size - 1), y(m.History[(m.Count - n + i) % size])));
+        canvas.Children.Add(line);
+        Get<TextBlock>("GraphNow").Text = "„" + m.Name + "“  jetzt " + (m.Now >= 99 ? "still" : m.Now.ToString("F1")) + "  Grenze " + m.Limit.ToString("F1");
+    }
+
+    void Analyze()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { InitialDirectory = cfg.Folder, Filter = "Clips|*.mp4" };
+        if (d.ShowDialog(win) != true) return;
+        string f = d.FileName;
+        Log.Write("Analysiere " + Path.GetFileName(f) + " ...");
+        new Thread(() =>
+        {
+            try { foreach (var line in ClipAnalysis.Run(f).Split('\n')) if (line.Trim() != "") Log.Write("  " + line.Trim()); }
+            catch (Exception e) { Log.Write("Analyse fehlgeschlagen: " + e.Message); }
+        }) { IsBackground = true }.Start();
+    }
+
+    // ---------- clip list
+
+    void RefreshClips()
+    {
+        var panel = Get<WrapPanel>("ClipsPanel");
+        panel.Children.Clear();
+        var files = Directory.Exists(cfg.Folder) ? Directory.GetFiles(cfg.Folder, "*.mp4").OrderByDescending(f => File.GetLastWriteTime(f)).ToList() : new List<string>();
+        Get<TextBlock>("ClipsTitle").Text = files.Count == 0 ? "Alle Clips" : "Alle Clips (" + files.Count + ")";
+        Get<TextBlock>("NoClips").Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        string thumbs = Path.Combine(cfg.Folder, ".buffer", "thumbs");
+        var missing = new List<string>();
+        foreach (var f in files)
+        {
+            string file = f, jpg = Path.Combine(thumbs, Path.GetFileNameWithoutExtension(f) + ".jpg"), txt = Path.ChangeExtension(jpg, ".txt");
+            var picture = new Border { Width = 216, Height = 122, CornerRadius = new CornerRadius(6), Background = Ui.Brush("Field") };
+            if (File.Exists(jpg))
+                try
+                {
+                    var image = new BitmapImage();
+                    image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.UriSource = new Uri(jpg); image.EndInit(); image.Freeze();
+                    picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+                }
+                catch (Exception e) { Log.Write("Vorschaubild: " + e.Message); }
+            else if (thumbTried.Add(f)) missing.Add(f);
+            DateTime when = File.GetLastWriteTime(f);
+            string stem = Path.GetFileNameWithoutExtension(f), date = (when.Date == DateTime.Today ? "Heute" : when.ToString("dd.MM.yyyy")) + ", " + when.ToString("HH:mm") + " Uhr";
+            bool named = !Regex.IsMatch(stem, @"^Clip_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$"); // the user gave it a name
+            string title = named ? stem : date;
+            string length = (named ? date + ", " : "") + (File.Exists(txt) ? File.ReadAllText(txt) + ", " : "");
+            var card = new StackPanel();
+            card.Children.Add(picture);
+            card.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 8, 0, 0), MaxWidth = 212, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Left });
+            card.Children.Add(new TextBlock { Text = length + new FileInfo(f).Length / 1000000 + " MB", Style = Ui.Style("Sub"), Margin = new Thickness(2, 2, 0, 2), MaxWidth = 212, HorizontalAlignment = HorizontalAlignment.Left });
+            var button = new Button { Style = Ui.Style("ClipCard"), Content = card, ToolTip = "Ansehen" };
+            System.Windows.Automation.AutomationProperties.SetName(button, "Clip " + title);
+            button.Click += delegate { OpenPlayer(file, title); };
+            panel.Children.Add(button);
+        }
+        if (missing.Count == 0) return;
+        new Thread(() =>
+        {
+            Directory.CreateDirectory(thumbs);
+            int done = 0;
+            foreach (var f in missing)
+            {
+                if (++done % 6 == 0) OnUi(RefreshClips); // show progress on long lists
+                string jpg = Path.Combine(thumbs, Path.GetFileNameWithoutExtension(f) + ".jpg");
+                bool ok;
+                string info = FFmpeg.Run("-loglevel info -y -ss 1 -i \"" + f + "\" -frames:v 1 -vf scale=432:-2 -q:v 5 \"" + jpg + "\"", out ok);
+                var d = Regex.Match(info, @"Duration: (\d+):(\d+):(\d+)");
+                if (d.Success) File.WriteAllText(Path.ChangeExtension(jpg, ".txt"), Ui.Time(int.Parse(d.Groups[1].Value) * 3600 + int.Parse(d.Groups[2].Value) * 60 + int.Parse(d.Groups[3].Value)) + " min");
+            }
+            OnUi(RefreshClips);
+        }) { IsBackground = true }.Start();
+    }
+}
+
+// Five takes of the phrase, then 15 seconds of normal talk as counter-example.
+class TeachDialog
+{
+    const int Takes = 5; const double TakeSeconds = 3, NormalSeconds = 15;
+    readonly AudioCapture mic;
+    readonly List<float[]> takes = new List<float[]>();
+    readonly Window w = (Window)Ui.Load("Teach.xaml");
+    readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+    readonly TextBox name; readonly TextBlock info; readonly Button go; readonly ProgressBar meter; readonly StackPanel dots;
+    bool recording; double startAt;
+
+    public TeachDialog(AudioCapture mic)
+    {
+        this.mic = mic;
+        name = (TextBox)w.FindName("TxtName"); info = (TextBlock)w.FindName("Info"); go = (Button)w.FindName("BtnGo");
+        meter = (ProgressBar)w.FindName("Meter"); dots = (StackPanel)w.FindName("Dots");
+        w.SourceInitialized += delegate { Ui.DarkTitle(w); };
+        go.Click += delegate
+        {
+            if (Clean(name.Text) == "") { info.Text = "Bitte erst deinen Spruch eintippen."; return; }
+            name.IsEnabled = go.IsEnabled = false; recording = true; startAt = Clock.Now + 0.3;
+        };
+        timer.Tick += delegate { Tick(); };
+        w.Closed += delegate { timer.Stop(); };
+        Prompt("");
+    }
+
+    public void Show(Window owner) { w.Owner = owner; timer.Start(); w.ShowDialog(); }
+
+    static string Clean(string s) { return string.Concat(s.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.'); }
+
+    void Prompt(string note)
+    {
+        dots.Children.Clear();
+        for (int i = 0; i <= Takes; i++)
+            dots.Children.Add(new Border { Width = i == Takes ? 72 : 36, Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 6, 0), Background = Ui.Brush(i < takes.Count ? "Good" : i == takes.Count ? "Accent" : "Line") });
+        info.Text = note + (takes.Count < Takes
+            ? "Aufnahme " + (takes.Count + 1) + " von " + Takes + ": Knopf drücken, dann den Spruch einmal sagen. Mal lauter, mal schneller, so wie im Spiel."
+            : "Fast fertig: Knopf drücken und 15 Sekunden ganz normal reden, ohne den Spruch.");
+        go.IsEnabled = true; go.Focus();
+    }
+
+    void Tick()
+    {
+        meter.Value = Ui.Meter(mic.Level);
+        if (!recording) return;
+        bool normal = takes.Count >= Takes;
+        double len = normal ? NormalSeconds : TakeSeconds, left = startAt + len - Clock.Now;
+        if (left > -0.2) { info.Text = (normal ? "Rede einfach normal … " : "Jetzt sagen!  ") + Math.Max(0, Math.Ceiling(left)); return; }
+        recording = false;
+        var x = mic.Ring.ReadMono16k(startAt, startAt + len);
+        if (!normal)
+        {
+            bool ok = Phrase.Trim(x) != null;
+            if (ok) takes.Add(x);
+            Prompt(ok ? "Gut. " : "Nichts gehört, bitte nochmal. ");
+            return;
+        }
+        try
+        {
+            string n = Clean(name.Text);
+            var ph = new Phrase(n, takes, x);
+            Phrase.Save(Config.Phrases, n, takes, x);
+            MessageBox.Show(w, ph.Reliable ? "Spruch sitzt." : "Gespeichert, aber der Spruch ähnelt deinem normalen Reden stark. Ein längerer, auffälligerer Spruch klappt besser.", "Fertig");
+            w.Close();
+        }
+        catch (Exception e) { takes.Clear(); Prompt(e.Message + ". "); }
+    }
+}

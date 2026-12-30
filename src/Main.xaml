@@ -1,0 +1,220 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Clip Recorder" Width="1040" Height="700" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="212"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+
+    <Border Background="{StaticResource Side}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="24,24,20,22">
+          <Ellipse Width="10" Height="10" Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
+          <TextBlock Text="Clip Recorder" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0"/>
+        </StackPanel>
+        <Border DockPanel.Dock="Bottom" Margin="14" Padding="14,12" CornerRadius="10" Background="{StaticResource Card}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Muted}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="StatusText" Text="Startet" FontWeight="SemiBold" Margin="8,0,0,0"/>
+            </StackPanel>
+            <TextBlock x:Name="BufferText" Style="{StaticResource Sub}" Margin="0,6,0,8" Text="Puffer 0:00 von 5:00"/>
+            <ProgressBar x:Name="BufferBar" Style="{StaticResource Meter}" Height="4" Foreground="{StaticResource Accent}"/>
+          </StackPanel>
+        </Border>
+        <StackPanel>
+          <RadioButton x:Name="NavStart" Style="{StaticResource Nav}" GroupName="nav" Content="Clips" IsChecked="True"/>
+          <RadioButton x:Name="NavPhrase" Style="{StaticResource Nav}" GroupName="nav" Content="Spruch"/>
+          <RadioButton x:Name="NavAudio" Style="{StaticResource Nav}" GroupName="nav" Content="Ton"/>
+          <RadioButton x:Name="NavVideo" Style="{StaticResource Nav}" GroupName="nav" Content="Bild"/>
+          <RadioButton x:Name="NavDiag" Style="{StaticResource Nav}" GroupName="nav" Content="Diagnose"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <Grid Margin="34,30,34,24">
+
+          <StackPanel x:Name="PageStart">
+            <TextBlock x:Name="Headline" Style="{StaticResource H1}" Text="Startet"/>
+            <TextBlock x:Name="Subline" Style="{StaticResource Sub}" Margin="0,6,0,0"/>
+            <StackPanel Orientation="Horizontal" Margin="0,20,0,24">
+              <Button x:Name="BtnClip" Style="{StaticResource Primary}" Content="Jetzt clippen"/>
+              <Button x:Name="BtnFolder" Content="Clip-Ordner öffnen"/>
+            </StackPanel>
+            <Border Style="{StaticResource CardBox}">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock x:Name="LblBefore" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                    <TextBlock Text="Vor dem Spruch" Foreground="{StaticResource Muted}"/>
+                  </DockPanel>
+                  <Slider x:Name="SliderBefore" Minimum="0.5" Maximum="30" TickFrequency="0.5" IsSnapToTickEnabled="True" LargeChange="1" AutomationProperties.Name="Minuten vor dem Spruch"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock x:Name="LblAfter" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                    <TextBlock Text="Nach dem Spruch" Foreground="{StaticResource Muted}"/>
+                  </DockPanel>
+                  <Slider x:Name="SliderAfter" Minimum="0" Maximum="120" TickFrequency="5" IsSnapToTickEnabled="True" LargeChange="10" AutomationProperties.Name="Sekunden nach dem Spruch"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="ClipsTitle" Style="{StaticResource H2}" Text="Alle Clips" Margin="0,14,0,12"/>
+            <TextBlock x:Name="NoClips" Style="{StaticResource Sub}" Text="Noch keine Clips. Sag deinen Spruch oder drück „Jetzt clippen“."/>
+            <WrapPanel x:Name="ClipsPanel"/>
+          </StackPanel>
+
+          <StackPanel x:Name="PagePhrase" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource H1}" Text="Spruch"/>
+            <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Das Tool erkennt deinen Spruch am Klang deiner Stimme. Kein Sprachmodell, keine Cloud. Längere Sprüche lösen seltener falsch aus."/>
+            <StackPanel x:Name="PhrasePanel"/>
+            <Button x:Name="BtnTeach" Style="{StaticResource Primary}" Content="Spruch anlernen" HorizontalAlignment="Left" Margin="0,4,0,20"/>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource H2}" Text="Empfindlichkeit"/>
+                <Slider x:Name="SliderSens" Minimum="0" Maximum="100" LargeChange="10" AutomationProperties.Name="Empfindlichkeit"/>
+                <DockPanel Margin="0,6,0,0">
+                  <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="locker: löst leichter aus"/>
+                  <TextBlock Style="{StaticResource Sub}" Text="streng: weniger Fehlalarme"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel x:Name="PageAudio" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource H1}" Text="Ton"/>
+            <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Jede Quelle landet als eigene Spur im Clip. Spur 1 ist immer der fertige Mix."/>
+            <Border Style="{StaticResource CardBox}">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition Height="38"/></Grid.RowDefinitions>
+                <CheckBox x:Name="SwGame" Content="Spiel und Windows" VerticalAlignment="Center"/>
+                <ProgressBar x:Name="MeterGame" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StGame" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                <CheckBox x:Name="SwVoice" Grid.Row="1" Content="Sprach-App" VerticalAlignment="Center"/>
+                <ProgressBar x:Name="MeterVoice" Grid.Row="1" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StVoice" Grid.Row="1" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                <CheckBox x:Name="SwMic" Grid.Row="2" Content="Mikrofon" VerticalAlignment="Center"/>
+                <ProgressBar x:Name="MeterMic" Grid.Row="2" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StMic" Grid.Row="2" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Mikrofon" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                  <ComboBox x:Name="CmbMic" AutomationProperties.Name="Mikrofon"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Sprach-App (Programmname)" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                  <TextBox x:Name="TxtVoiceApp" AutomationProperties.Name="Sprach-App"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource H2}" Text="Programme in der Spiel-Spur"/>
+                <TextBlock x:Name="TxtPrograms" Style="{StaticResource Sub}"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel x:Name="PageVideo" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource H1}" Text="Bild"/>
+            <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Clips sehen auf jedem Monitor gleich aus. HDR wird automatisch in normales SDR umgerechnet."/>
+            <Border Style="{StaticResource CardBox}">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Monitor" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                  <ComboBox x:Name="CmbMonitor" AutomationProperties.Name="Monitor"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Bilder pro Sekunde" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                  <ComboBox x:Name="CmbFps" AutomationProperties.Name="Bilder pro Sekunde"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBlock x:Name="LblMbit" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                  <TextBlock Text="Qualität (höchste Datenrate)" Foreground="{StaticResource Muted}"/>
+                </DockPanel>
+                <Slider x:Name="SliderMbit" Minimum="5" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" LargeChange="10" AutomationProperties.Name="Datenrate"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Text="Speicherort" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                <DockPanel>
+                  <Button x:Name="BtnPickFolder" DockPanel.Dock="Right" Content="Ändern" Margin="10,0,0,0"/>
+                  <TextBox x:Name="TxtFolder" IsReadOnly="True" AutomationProperties.Name="Speicherort"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel x:Name="PageDiag" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource H1}" Text="Diagnose"/>
+            <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,20" Text="Alles, was das Tool gerade sieht und hört. „Alles kopieren“ packt es in die Zwischenablage."/>
+            <Border Style="{StaticResource CardBox}">
+              <TextBlock x:Name="TxtFacts" Style="{StaticResource Mono}"/>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock x:Name="GraphNow" DockPanel.Dock="Right" Style="{StaticResource Sub}"/>
+                  <TextBlock Style="{StaticResource H2}" Text="Spruch-Abstand, letzte 30 Sekunden"/>
+                </DockPanel>
+                <Canvas x:Name="Graph" Height="130" ClipToBounds="True"/>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="Die Kurve zeigt, wie ähnlich das Gehörte dem Spruch ist. Fällt sie unter die rote Linie, wird geclippt."/>
+              </StackPanel>
+            </Border>
+            <WrapPanel Margin="0,0,0,14">
+              <Button x:Name="BtnAnalyze" Content="Clip analysieren"/>
+              <Button x:Name="BtnTriggers" Content="Hörproben der Auslöser"/>
+              <Button x:Name="BtnLog" Content="Logdatei öffnen"/>
+              <Button x:Name="BtnCopy" Content="Alles kopieren"/>
+            </WrapPanel>
+            <TextBox x:Name="TxtLog" Height="240" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" AutomationProperties.Name="Protokoll"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+
+      <Border x:Name="ApplyBar" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="34,12">
+        <DockPanel>
+          <Button x:Name="BtnApply" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Übernehmen" Margin="16,0,0,0"/>
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Änderungen sind noch nicht aktiv. Übernehmen startet die Aufnahme neu und leert den Puffer."/>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <Grid x:Name="PlayerView" Grid.Column="1" Visibility="Collapsed" Background="{StaticResource Bg}">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel Margin="34,22,34,16">
+        <Button x:Name="BtnBack" DockPanel.Dock="Left" Content="Zurück"/>
+        <Button x:Name="BtnDelete" DockPanel.Dock="Right" Content="Löschen" Margin="10,0,0,0"/>
+        <Button x:Name="BtnReveal" DockPanel.Dock="Right" Content="Im Ordner zeigen" Margin="10,0,0,0"/>
+        <Button x:Name="BtnRename" DockPanel.Dock="Right" Content="Umbenennen" Margin="10,0,0,0"/>
+        <Grid Margin="6,0,0,0">
+          <TextBlock x:Name="PlayerTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBox x:Name="PlayerName" Visibility="Collapsed" VerticalAlignment="Center" MaxLength="120" AutomationProperties.Name="Name des Clips"/>
+        </Grid>
+      </DockPanel>
+      <Border Grid.Row="1" Background="Black" Margin="34,0">
+        <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform"/>
+      </Border>
+      <DockPanel Grid.Row="2" Margin="34,16,34,22">
+        <Button x:Name="BtnPlay" DockPanel.Dock="Left" Style="{StaticResource Primary}" Content="Pause" MinWidth="110"/>
+        <Slider x:Name="SliderVolume" DockPanel.Dock="Right" Width="110" Minimum="0" Maximum="1" Value="0.8" LargeChange="0.1" SmallChange="0.05" VerticalAlignment="Center" AutomationProperties.Name="Lautstärke"/>
+        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="Lautstärke" VerticalAlignment="Center" Margin="18,0,10,0"/>
+        <TextBlock x:Name="PlayerTime" DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="0:00 / 0:00" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <Slider x:Name="SliderSeek" VerticalAlignment="Center" Margin="6,0,0,0" LargeChange="5" SmallChange="1" AutomationProperties.Name="Position im Clip"/>
+      </DockPanel>
+    </Grid>
+  </Grid>
+</Window>
