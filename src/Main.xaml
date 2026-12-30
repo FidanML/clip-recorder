@@ -145,6 +145,18 @@
             </Border>
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
+                <TextBlock Style="{StaticResource H2}" Text="Nicht aufnehmen" Margin="0,0,0,4"/>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,14" Text="Programme auf dieser Liste sind in keinem Clip zu hören, zum Beispiel Musik, der Browser oder ein Sprach-Chat. Gilt sofort."/>
+                <TextBlock x:Name="ExcludedNone" Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Noch nichts ausgeschlossen."/>
+                <WrapPanel x:Name="ExcludedPanel" Margin="0,0,0,4"/>
+                <DockPanel>
+                  <Button x:Name="BtnExclude" DockPanel.Dock="Right" Content="Nicht aufnehmen" Margin="10,0,0,0"/>
+                  <ComboBox x:Name="CmbExclude" AutomationProperties.Name="Programm zum Ausschließen" ToolTip="Zeigt Programme, die gerade Ton geöffnet haben"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
                 <TextBlock Style="{StaticResource H2}" Text="Programme in der Spiel-Spur"/>
                 <TextBlock x:Name="TxtPrograms" Style="{StaticResource Sub}"/>
               </StackPanel>

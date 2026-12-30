@@ -26,6 +26,7 @@ public class Config
     public string ClipView = "grid"; public int ClipSort = 0;
     public string Encoder = "auto"; // or one of Recorder.Encoders
     public bool TutorialDone;
+    public string[] ExcludedApps = new string[0]; // process names whose sound never ends up in a clip
     public int HotkeyMods = 3, HotkeyKey = 0x43; // Ctrl+Alt+C; key 0 = off
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
@@ -57,7 +58,7 @@ static class Program
     {
         SetProcessDPIAware();
         if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
-        if ((args.Length == 3 || args.Length == 4) && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]), args.Length == 4 ? args[3] : "auto");
+        if (args.Length >= 3 && args.Length <= 5 && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]), args.Length > 3 ? args[3] : "auto", args.Length > 4 ? args[4].Split(',') : new string[0]);
         if (args.Length == 2 && args[0] == "--analyze") { Console.WriteLine(ClipAnalysis.Run(args[1])); return 0; }
         bool first;
         using (new Mutex(true, "ClipRecorder.SingleInstance", out first))
@@ -341,6 +342,29 @@ partial class Shell
         encoder.SelectionChanged += picked;
         mic.SelectionChanged += picked; monitor.SelectionChanged += picked; fps.SelectionChanged += picked;
 
+        var pick = Get<ComboBox>("CmbExclude");
+        pick.DropDownOpened += delegate
+        {
+            // Programs that have sound open right now, or had it since they started.
+            pick.Items.Clear();
+            try
+            {
+                var procs = Processes.Snapshot(); int self = Process.GetCurrentProcess().Id;
+                foreach (var name in Wasapi.PlayingPids().Where(p => p != self && procs.ContainsKey(p)).Select(p => procs[p].Name)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !cfg.ExcludedApps.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                    pick.Items.Add(name);
+            }
+            catch (Exception e) { Log.Write("Programme auflisten: " + e.Message); }
+        };
+        Get<Button>("BtnExclude").Click += delegate
+        {
+            var name = pick.SelectedItem as string;
+            if (name == null) return;
+            cfg.ExcludedApps = cfg.ExcludedApps.Concat(new[] { name }).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); // new array: the audio thread reads it
+            cfg.Save(); pick.Items.Clear(); ShowExcluded();
+        };
+        ShowExcluded();
+
         Get<TextBox>("TxtVoiceApp").Text = cfg.VoiceApp; Get<TextBox>("TxtFolder").Text = cfg.Folder;
         Get<TextBox>("TxtVoiceApp").TextChanged += delegate { Dirty(); };
         var sort = Get<ComboBox>("CmbSort");
@@ -352,6 +376,28 @@ partial class Shell
         Get<RadioButton>("ViewList").Checked += delegate { cfg.ClipView = "list"; cfg.Save(); RefreshClips(); };
         Labels();
         loading = false;
+    }
+
+    // The "never record" list as removable chips. Changes apply within a second, no restart.
+    void ShowExcluded()
+    {
+        var panel = Get<WrapPanel>("ExcludedPanel");
+        panel.Children.Clear();
+        Get<TextBlock>("ExcludedNone").Visibility = cfg.ExcludedApps.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var app in cfg.ExcludedApps)
+        {
+            string name = app;
+            var remove = IconButton("\uE711", name + " wieder aufnehmen", () =>
+            {
+                cfg.ExcludedApps = cfg.ExcludedApps.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                cfg.Save(); ShowExcluded();
+            });
+            remove.Width = remove.Height = 26; remove.FontSize = 10;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0) });
+            row.Children.Add(remove);
+            panel.Children.Add(new Border { Background = Ui.Brush("Field"), CornerRadius = new CornerRadius(15), Padding = new Thickness(0, 2, 3, 2), Margin = new Thickness(0, 0, 8, 8), Child = row });
+        }
     }
 
     void Labels()
@@ -618,7 +664,9 @@ partial class Shell
             Action<string, AudioSource> show = (key, a) =>
             {
                 Get<ProgressBar>("Meter" + key).Value = a == null ? 0 : Ui.Meter(a.Level);
-                Get<TextBlock>("St" + key).Text = a == null ? "keine Sprach-App eingestellt" : a.Status != "ok" ? a.Status : a.Level > 0.01 ? "Ton da" : "still";
+                Get<TextBlock>("St" + key).Text = a == null ? "keine Sprach-App eingestellt"
+                    : key == "Voice" && cfg.ExcludedApps.Contains(cfg.VoiceApp, StringComparer.OrdinalIgnoreCase) ? "steht auf „Nicht aufnehmen“"
+                    : a.Status != "ok" ? a.Status : a.Level > 0.01 ? "Ton da" : "still";
             };
             show("Game", r.Game); show("Voice", r.Voice); show("Mic", r.Mic);
             Get<TextBlock>("TxtPrograms").Text = r.Game.Info;
@@ -673,6 +721,7 @@ partial class Shell
         row("Mikrofon", Ui.Db(r.Mic.Level).PadRight(9) + r.Mic.Status);
         row(cfg.VoiceApp == "" ? "Sprach-App" : cfg.VoiceApp, r.Voice == null ? "aus" : Ui.Db(r.Voice.Level).PadRight(9) + r.Voice.Status);
         row("Spiel-Spur", Ui.Db(r.Game.Level).PadRight(9) + r.Game.Status);
+        row("Nie aufnehmen", cfg.ExcludedApps.Length == 0 ? "-" : string.Join(", ", cfg.ExcludedApps));
         foreach (var tap in r.Game.Levels()) row("", "  " + Ui.Db(tap.Value).PadRight(9) + tap.Key);
         sb.AppendLine();
         var l = listener;

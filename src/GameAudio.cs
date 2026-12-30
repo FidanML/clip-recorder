@@ -17,6 +17,7 @@ class GameAudio : AudioSource
     class Tap { public AudioCapture Capture; public string Name; }
 
     readonly string voiceApp;
+    readonly Func<string[]> excluded; // programs the user never wants to hear in a clip
     readonly int[] sum = new int[Size * 2];
     readonly Dictionary<int, Tap> taps = new Dictionary<int, Tap>(); // key 0 = everything except the voice app
     readonly Thread scan, pump;
@@ -26,9 +27,9 @@ class GameAudio : AudioSource
 
     public List<KeyValuePair<string, float>> Levels() { lock (taps) return taps.Values.Select(t => new KeyValuePair<string, float>(t.Name, t.Capture.Level)).ToList(); }
 
-    public GameAudio(string voiceApp, AudioRing ring)
+    public GameAudio(string voiceApp, Func<string[]> excluded, AudioRing ring)
     {
-        this.voiceApp = voiceApp; Ring = ring;
+        this.voiceApp = voiceApp; this.excluded = excluded; Ring = ring;
         pump = new Thread(Pump) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         scan = new Thread(Scan) { IsBackground = true };
         pump.Start(); scan.Start();
@@ -68,16 +69,19 @@ class GameAudio : AudioSource
         var broken = taps.Values.FirstOrDefault(t => t.Capture.Status.StartsWith("Fehler"));
         Status = broken != null ? broken.Name + ": " + broken.Capture.Status : "ok";
         Level = taps.Count == 0 ? 0 : taps.Values.Max(t => t.Capture.Level);
-        Info = (mixer == null ? "" : mixer + " erkannt, nehme Programme einzeln auf: ") +
+        Info = (mixer != null ? mixer + " erkannt, nehme Programme einzeln auf: " : taps.ContainsKey(0) ? "" : "Nehme Programme einzeln auf: ") +
             string.Join(", ", taps.Values.Select(t => t.Name + (t.Capture.Level > 0.01 ? " (Ton da)" : "")));
     }
 
     HashSet<int> Wanted(Dictionary<int, Processes.Entry> procs, out string mixer)
     {
         mixer = procs.Values.Select(p => p.Name).FirstOrDefault(IsMixer);
-        if (mixer == null) return new HashSet<int> { 0 };
+        var skip = excluded();
+        // Windows can leave out only one program per capture. With more to leave out, programs are captured one by one too.
+        if (mixer == null && skip.Length == 0) return new HashSet<int> { 0 };
         int self = Process.GetCurrentProcess().Id;
-        return Choose(procs, Wasapi.PlayingPids(), p => p == self || IsMixer(procs[p].Name) || procs[p].Name.Equals(voiceApp, StringComparison.OrdinalIgnoreCase));
+        return Choose(procs, Wasapi.PlayingPids(), p => p == self || IsMixer(procs[p].Name) || procs[p].Name.Equals(voiceApp, StringComparison.OrdinalIgnoreCase)
+            || skip.Contains(procs[p].Name, StringComparer.OrdinalIgnoreCase));
     }
 
     static bool IsMixer(string name) { return Mixers.Any(m => name.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0); }

@@ -137,7 +137,7 @@ class Recorder : IDisposable
         foreach (var d in Directory.GetDirectories(buffer, "Clip_*")) try { Directory.Delete(d, true); } catch (Exception e) { Log.Write("Aufräumen: " + e.Message); }
         Log.Write("Aufnahme startet: " + cfg.BeforeSeconds + " s davor, " + cfg.AfterSeconds + " s danach, " + cfg.Fps + " fps, max. " + cfg.MaxMbit + " Mbit/s, Monitor " + cfg.Monitor);
         double keep = cfg.BeforeSeconds + cfg.AfterSeconds + 180;
-        Game = new GameAudio(cfg.VoiceApp, new AudioRing(Path.Combine(buffer, "game.pcm"), keep));
+        Game = new GameAudio(cfg.VoiceApp, () => cfg.ExcludedApps, new AudioRing(Path.Combine(buffer, "game.pcm"), keep));
         if (cfg.VoiceApp != "") Voice = new AudioCapture(Source.OnlyApp, cfg.VoiceApp, new AudioRing(Path.Combine(buffer, "voice.pcm"), keep));
         Mic = new AudioCapture(Source.Mic, cfg.MicId, new AudioRing(Path.Combine(buffer, "mic.pcm"), keep));
         video = new Thread(VideoLoop) { IsBackground = true };
@@ -369,7 +369,7 @@ class Recorder : IDisposable
 
             var tracks = new List<KeyValuePair<string, AudioSource>>();
             if (cfg.RecordGame) tracks.Add(new KeyValuePair<string, AudioSource>("Spiel und Windows", Game));
-            if (cfg.RecordVoice && Voice != null) tracks.Add(new KeyValuePair<string, AudioSource>(cfg.VoiceApp, Voice));
+            if (cfg.RecordVoice && Voice != null && !cfg.ExcludedApps.Contains(cfg.VoiceApp, StringComparer.OrdinalIgnoreCase)) tracks.Add(new KeyValuePair<string, AudioSource>(cfg.VoiceApp, Voice));
             if (cfg.RecordMic) tracks.Add(new KeyValuePair<string, AudioSource>("Mikrofon", Mic));
 
             string inputs = "", maps = "", mixIn = "";

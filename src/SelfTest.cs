@@ -7,7 +7,7 @@ using System.Speech.Synthesis;
 using System.Threading;
 
 // ClipRecorder.exe --selftest        ring buffer and phrase detector, no devices needed
-// ClipRecorder.exe --record DIR SEC [ENCODER]  records SEC seconds for real and cuts the last 10 into DIR
+// ClipRecorder.exe --record DIR SEC [ENCODER [EXCLUDED,PROGRAMS]]  records SEC seconds for real and cuts the last 10 into DIR
 static class SelfTest
 {
     static int failed;
@@ -145,9 +145,9 @@ static class SelfTest
         }
     }
 
-    public static int Record(string dir, int seconds, string encoder)
+    public static int Record(string dir, int seconds, string encoder, string[] excluded)
     {
-        var cfg = new Config { Folder = dir, Encoder = encoder, BeforeSeconds = Math.Min(seconds, 10), AfterSeconds = 2 };
+        var cfg = new Config { Folder = dir, Encoder = encoder, ExcludedApps = excluded, BeforeSeconds = Math.Min(seconds, 10), AfterSeconds = 2 };
         string saved = null;
         using (var rec = new Recorder(cfg))
         {

@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Clip Recorder Setup")]
 [assembly: AssemblyProduct("Clip Recorder")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
 
 // One source, two programs:
 //   ClipRecorder-Setup.exe  has payload.zip embedded and installs it
@@ -20,7 +20,7 @@ using Microsoft.Win32;
 // Installs per user (no admin rights). The app keeps its settings in <folder>\data, so the folder must be writable.
 static class Setup
 {
-    const string Name = "Clip Recorder", Exe = "ClipRecorder.exe", Version = "0.1.0";
+    const string Name = "Clip Recorder", Exe = "ClipRecorder.exe", Version = "0.1.1";
     const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ClipRecorder";
     // Everything the installer puts into the folder. The uninstaller removes exactly these, never the folder blindly.
     static readonly string[] Files = { Exe, "ffmpeg.exe", "Uninstall.exe", "LIESMICH.txt", "ffmpeg-LICENSE.txt" };

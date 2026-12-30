@@ -48,6 +48,7 @@ weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
   Im Clip ist Spur 1 der Mix, danach folgen die Einzelspuren für den Schnitt.
   Läuft Mixer-Software (Elgato Wave Link, Voicemeeter ...), wird jedes Programm einzeln aufgenommen. Der Mixer spielt
   sonst alles ein zweites Mal ab, auch das eigene Mikrofon.
+- **Nicht aufnehmen:** Auf der Seite "Ton" lassen sich Programme ausschließen (Musik, Browser, Sprach-Chat). Sie sind dann in keinem Clip zu hören.
 - **Spruch:** Klangvergleich (MFCC + Dynamic Time Warping) mit deinen Aufnahmen, gemessen gegen dein normales Reden.
   Jede Sprache, jeder Spruch.
 - **Clip-Länge:** Ende exakt, Anfang bis zu 1 Sekunde früher (Schnitt nur an ganzen Stücken).
