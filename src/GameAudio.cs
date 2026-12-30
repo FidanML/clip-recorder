@@ -16,7 +16,7 @@ class GameAudio : AudioSource
 
     class Tap { public AudioCapture Capture; public string Name; }
 
-    readonly string voiceApp;
+    readonly string[] ownTrack; // apps recorded on tracks of their own, so they stay out of this one
     readonly Func<string[]> excluded; // programs the user never wants to hear in a clip
     readonly int[] sum = new int[Size * 2];
     readonly Dictionary<int, Tap> taps = new Dictionary<int, Tap>(); // key 0 = everything except the voice app
@@ -27,9 +27,9 @@ class GameAudio : AudioSource
 
     public List<KeyValuePair<string, float>> Levels() { lock (taps) return taps.Values.Select(t => new KeyValuePair<string, float>(t.Name, t.Capture.Level)).ToList(); }
 
-    public GameAudio(string voiceApp, Func<string[]> excluded, AudioRing ring)
+    public GameAudio(string[] ownTrack, Func<string[]> excluded, AudioRing ring)
     {
-        this.voiceApp = voiceApp; this.excluded = excluded; Ring = ring;
+        this.ownTrack = ownTrack; this.excluded = excluded; Ring = ring;
         pump = new Thread(Pump) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         scan = new Thread(Scan) { IsBackground = true };
         pump.Start(); scan.Start();
@@ -61,8 +61,8 @@ class GameAudio : AudioSource
         {
             var cursor = new Cursor();
             Action<double, byte[], int> add = (time, data, n) => Add(cursor.Next(time, n), data, n);
-            var tap = new Tap { Name = pid == 0 ? "alles außer " + (voiceApp == "" ? "nichts" : voiceApp) : procs[pid].Name };
-            tap.Capture = pid == 0 ? new AudioCapture(Source.AllExceptApp, voiceApp, add) : new AudioCapture(Source.OnlyPid, pid.ToString(), add);
+            var tap = new Tap { Name = pid == 0 ? (ownTrack.Length == 0 ? "alles" : "alles außer " + ownTrack[0]) : procs[pid].Name };
+            tap.Capture = pid == 0 ? new AudioCapture(Source.AllExceptApp, ownTrack.Length == 0 ? "" : ownTrack[0], add) : new AudioCapture(Source.OnlyPid, pid.ToString(), add);
             lock (taps) taps[pid] = tap;
             Log.Write("Ton an: " + tap.Name);
         }
@@ -78,9 +78,12 @@ class GameAudio : AudioSource
         mixer = procs.Values.Select(p => p.Name).FirstOrDefault(IsMixer);
         var skip = excluded();
         // Windows can leave out only one program per capture. With more to leave out, programs are captured one by one too.
-        if (mixer == null && skip.Length == 0) return new HashSet<int> { 0 };
+        if (mixer == null && skip.Length == 0 && ownTrack.Length <= 1) return new HashSet<int> { 0 };
         int self = Process.GetCurrentProcess().Id;
-        return Choose(procs, Wasapi.PlayingPids(), p => p == self || IsMixer(procs[p].Name) || procs[p].Name.Equals(voiceApp, StringComparison.OrdinalIgnoreCase)
+        // An own track holds one running copy of its app (the oldest, with everything it started).
+        // Further copies of the same program stay in this track, so their sound is not lost.
+        var own = new HashSet<int>(ownTrack.Select(AudioCapture.Oldest));
+        return Choose(procs, Wasapi.PlayingPids(), p => p == self || IsMixer(procs[p].Name) || own.Contains(p)
             || skip.Contains(procs[p].Name, StringComparer.OrdinalIgnoreCase));
     }
 

@@ -122,7 +122,7 @@
                 <CheckBox x:Name="SwGame" Content="Spiel und Windows" VerticalAlignment="Center"/>
                 <ProgressBar x:Name="MeterGame" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="StGame" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
-                <CheckBox x:Name="SwVoice" Grid.Row="1" Content="Sprach-App" VerticalAlignment="Center"/>
+                <CheckBox x:Name="SwVoice" Grid.Row="1" Content="Apps mit eigener Spur" VerticalAlignment="Center"/>
                 <ProgressBar x:Name="MeterVoice" Grid.Row="1" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="StVoice" Grid.Row="1" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center"/>
                 <CheckBox x:Name="SwMic" Grid.Row="2" Content="Mikrofon" VerticalAlignment="Center"/>
@@ -131,17 +131,22 @@
               </Grid>
             </Border>
             <Border Style="{StaticResource CardBox}">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Mikrofon" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                  <ComboBox x:Name="CmbMic" AutomationProperties.Name="Mikrofon"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock Text="Sprach-App (Programmname)" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                  <TextBox x:Name="TxtVoiceApp" AutomationProperties.Name="Sprach-App"/>
-                </StackPanel>
-              </Grid>
+              <StackPanel>
+                <TextBlock Text="Mikrofon" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                <ComboBox x:Name="CmbMic" AutomationProperties.Name="Mikrofon"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource H2}" Text="Apps mit eigener Spur" Margin="0,0,0,4"/>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,14" Text="Diese Programme bekommen im Clip jeweils eine eigene Tonspur, zum Beispiel Discord oder TeamSpeak. So lassen sie sich im Schnitt einzeln lauter, leiser oder stumm stellen."/>
+                <TextBlock x:Name="OwnTrackNone" Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Keine ausgewählt. Alles landet zusammen in der Spur „Spiel und Windows“."/>
+                <WrapPanel x:Name="OwnTrackPanel" Margin="0,0,0,4"/>
+                <DockPanel>
+                  <Button x:Name="BtnOwnTrack" DockPanel.Dock="Right" Content="Hinzufügen" Margin="10,0,0,0"/>
+                  <ComboBox x:Name="CmbOwnTrack" AutomationProperties.Name="Programm für eigene Spur" ToolTip="Zeigt Programme, die gerade Ton geöffnet haben"/>
+                </DockPanel>
+              </StackPanel>
             </Border>
             <Border Style="{StaticResource CardBox}">
               <StackPanel>

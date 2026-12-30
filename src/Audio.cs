@@ -160,10 +160,11 @@ class AudioCapture : AudioSource
     }
 
     // The oldest process of that name is the root of the app's process tree.
-    int RootPid(string name)
+    int RootPid(string name) { return source == Source.OnlyPid ? int.Parse(name) : Oldest(name); }
+
+    public static int Oldest(string name)
     {
         if (name == "") return 0;
-        if (source == Source.OnlyPid) return int.Parse(name);
         int pid = 0; DateTime oldest = DateTime.MaxValue;
         foreach (var p in Process.GetProcessesByName(name))
         {

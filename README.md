@@ -44,7 +44,7 @@ weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
 - **Bild:** ffmpeg greift den Monitor über Windows Graphics Capture ab, die Grafikkarte komprimiert (NVENC, AMF, sonst CPU).
   Das Bild kommt immer als normales SDR an, Clips sehen also mit und ohne HDR-Monitor gleich aus. Stücke von 1 Sekunde,
   alte werden laufend gelöscht. Beim Clippen werden sie nur zusammengefügt, nicht neu berechnet.
-- **Ton:** drei getrennte Aufnahmen: Sprach-App (Discord), alles andere (Spiel, Windows), Mikrofon.
+- **Ton:** getrennte Aufnahmen: Spiel und Windows, Mikrofon, dazu jede App mit eigener Spur (z. B. Discord), wählbar auf der Seite "Ton".
   Im Clip ist Spur 1 der Mix, danach folgen die Einzelspuren für den Schnitt.
   Läuft Mixer-Software (Elgato Wave Link, Voicemeeter ...), wird jedes Programm einzeln aufgenommen. Der Mixer spielt
   sonst alles ein zweites Mal ab, auch das eigene Mikrofon.
@@ -53,7 +53,7 @@ weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
   Jede Sprache, jeder Spruch.
 - **Clip-Länge:** Ende exakt, Anfang bis zu 1 Sekunde früher (Schnitt nur an ganzen Stücken).
 - **Clips:** Die Startseite zeigt alle Videos im Clip-Ordner, als Kacheln oder Liste, sortierbar. Klick aufs Bild spielt den
-  Clip im Programm ab (Spur 1, der Mix). Umbenennen: Doppelklick auf den Namen, tippen, Enter. Löschen legt in den Papierkorb.
+  Clip im Programm ab. Der Player bekommt dafür eine Kopie mit nur der Mix-Spur, weil er bei mehreren Tonspuren stumm bleibt. Umbenennen: Doppelklick auf den Namen, tippen, Enter. Löschen legt in den Papierkorb.
 - **Oberfläche:** WPF, Layout in `src/*.xaml`, wird in die EXE eingebettet.
 - Einstellungen und Sprüche liegen in `bin\data`, der Puffer in `<Speicherort>\.buffer`.
 

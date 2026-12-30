@@ -21,7 +21,9 @@ public class Config
 {
     public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
     public int BeforeSeconds = 300, AfterSeconds = 30, Fps = 60, Monitor = 0, MaxMbit = 30, Sensitivity = 50;
-    public string MicId = "", VoiceApp = "Discord";
+    public string MicId = "";
+    public string VoiceApp = "Discord"; // only read from settings of older versions, see Load
+    public string[] VoiceApps;          // apps that get a track of their own
     public bool RecordGame = true, RecordVoice = true, RecordMic = true;
     public string ClipView = "grid"; public int ClipSort = 0;
     public string Encoder = "auto"; // or one of Recorder.Encoders
@@ -35,12 +37,22 @@ public class Config
 
     public static Config Load()
     {
-        try { using (var s = File.OpenRead(file)) return (Config)new XmlSerializer(typeof(Config)).Deserialize(s); }
+        Config c;
+        try { using (var s = File.OpenRead(file)) c = (Config)new XmlSerializer(typeof(Config)).Deserialize(s); }
         catch (Exception e)
         {
             if (!(e is FileNotFoundException || e is DirectoryNotFoundException)) Log.Write("Einstellungen unlesbar, nehme Standard: " + e.Message);
-            return new Config();
+            c = new Config();
         }
+        c.Upgrade();
+        return c;
+    }
+
+    // Older versions knew a single voice app.
+    public void Upgrade()
+    {
+        if (VoiceApps == null) VoiceApps = string.IsNullOrWhiteSpace(VoiceApp) ? new string[0] : new[] { VoiceApp.Trim() };
+        VoiceApp = "";
     }
     public void Save()
     {
@@ -199,6 +211,8 @@ partial class Shell
     volatile int sensitivity;
     List<KeyValuePair<string, string>> mics = new List<KeyValuePair<string, string>>();
     readonly HashSet<string> thumbTried = new HashSet<string>();
+    readonly List<string> pendingOwn = new List<string>(); // own-track apps as shown, before "Übernehmen"
+    int playTicket; bool playLoading;
     readonly Dictionary<string, ProgressBar> phraseMeters = new Dictionary<string, ProgressBar>();
     readonly Dictionary<string, TextBlock> phraseNotes = new Dictionary<string, TextBlock>();
 
@@ -248,6 +262,7 @@ partial class Shell
         HotkeyInit();
         Start();
         RefreshClips();
+        CleanPlayTemp();
         if (!cfg.TutorialDone) StartTour();
         app.Run();
     }
@@ -343,19 +358,7 @@ partial class Shell
         mic.SelectionChanged += picked; monitor.SelectionChanged += picked; fps.SelectionChanged += picked;
 
         var pick = Get<ComboBox>("CmbExclude");
-        pick.DropDownOpened += delegate
-        {
-            // Programs that have sound open right now, or had it since they started.
-            pick.Items.Clear();
-            try
-            {
-                var procs = Processes.Snapshot(); int self = Process.GetCurrentProcess().Id;
-                foreach (var name in Wasapi.PlayingPids().Where(p => p != self && procs.ContainsKey(p)).Select(p => procs[p].Name)
-                    .Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !cfg.ExcludedApps.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
-                    pick.Items.Add(name);
-            }
-            catch (Exception e) { Log.Write("Programme auflisten: " + e.Message); }
-        };
+        pick.DropDownOpened += delegate { FillPrograms(pick, cfg.ExcludedApps.Concat(pendingOwn)); };
         Get<Button>("BtnExclude").Click += delegate
         {
             var name = pick.SelectedItem as string;
@@ -365,8 +368,17 @@ partial class Shell
         };
         ShowExcluded();
 
-        Get<TextBox>("TxtVoiceApp").Text = cfg.VoiceApp; Get<TextBox>("TxtFolder").Text = cfg.Folder;
-        Get<TextBox>("TxtVoiceApp").TextChanged += delegate { Dirty(); };
+        var own = Get<ComboBox>("CmbOwnTrack");
+        own.DropDownOpened += delegate { FillPrograms(own, pendingOwn.Concat(cfg.ExcludedApps)); };
+        Get<Button>("BtnOwnTrack").Click += delegate
+        {
+            var name = own.SelectedItem as string;
+            if (name == null) return;
+            pendingOwn.Add(name); own.Items.Clear(); ShowOwnTracks(); Dirty();
+        };
+        pendingOwn.AddRange(cfg.VoiceApps);
+        ShowOwnTracks();
+        Get<TextBox>("TxtFolder").Text = cfg.Folder;
         var sort = Get<ComboBox>("CmbSort");
         foreach (var o in new[] { "Neueste zuerst", "Älteste zuerst", "Name A bis Z", "Größte zuerst", "Längste zuerst" }) sort.Items.Add(o);
         sort.SelectedIndex = Math.Max(0, Math.Min(4, cfg.ClipSort));
@@ -378,6 +390,43 @@ partial class Shell
         loading = false;
     }
 
+    // Offers the programs that have sound open right now, or had it since they started.
+    void FillPrograms(ComboBox box, IEnumerable<string> taken)
+    {
+        box.Items.Clear();
+        try
+        {
+            var procs = Processes.Snapshot(); int self = Process.GetCurrentProcess().Id;
+            foreach (var name in Wasapi.PlayingPids().Where(p => p != self && procs.ContainsKey(p)).Select(p => procs[p].Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !taken.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                box.Items.Add(name);
+        }
+        catch (Exception e) { Log.Write("Programme auflisten: " + e.Message); }
+    }
+
+    Border Chip(string name, string removeTip, Action remove)
+    {
+        var x = IconButton("\uE711", removeTip, remove);
+        x.Width = x.Height = 26; x.FontSize = 10;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0) });
+        row.Children.Add(x);
+        return new Border { Background = Ui.Brush("Field"), CornerRadius = new CornerRadius(15), Padding = new Thickness(0, 2, 3, 2), Margin = new Thickness(0, 0, 8, 8), Child = row };
+    }
+
+    // Apps with a track of their own. Edited here, active after "Übernehmen" because each needs its own capture.
+    void ShowOwnTracks()
+    {
+        var panel = Get<WrapPanel>("OwnTrackPanel");
+        panel.Children.Clear();
+        Get<TextBlock>("OwnTrackNone").Visibility = pendingOwn.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var app in pendingOwn.ToList())
+        {
+            string name = app;
+            panel.Children.Add(Chip(name, name + " entfernen", () => { pendingOwn.Remove(name); ShowOwnTracks(); Dirty(); }));
+        }
+    }
+
     // The "never record" list as removable chips. Changes apply within a second, no restart.
     void ShowExcluded()
     {
@@ -387,16 +436,11 @@ partial class Shell
         foreach (var app in cfg.ExcludedApps)
         {
             string name = app;
-            var remove = IconButton("\uE711", name + " wieder aufnehmen", () =>
+            panel.Children.Add(Chip(name, name + " wieder aufnehmen", () =>
             {
                 cfg.ExcludedApps = cfg.ExcludedApps.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
                 cfg.Save(); ShowExcluded();
-            });
-            remove.Width = remove.Height = 26; remove.FontSize = 10;
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0) });
-            row.Children.Add(remove);
-            panel.Children.Add(new Border { Background = Ui.Brush("Field"), CornerRadius = new CornerRadius(15), Padding = new Thickness(0, 2, 3, 2), Margin = new Thickness(0, 0, 8, 8), Child = row });
+            }));
         }
     }
 
@@ -416,8 +460,7 @@ partial class Shell
         cfg.BeforeSeconds = (int)(Get<Slider>("SliderBefore").Value * 60); cfg.AfterSeconds = (int)Get<Slider>("SliderAfter").Value; cfg.MaxMbit = (int)Get<Slider>("SliderMbit").Value;
         cfg.Fps = (int)Get<ComboBox>("CmbFps").SelectedItem; cfg.Monitor = Math.Max(0, Get<ComboBox>("CmbMonitor").SelectedIndex);
         int mic = Get<ComboBox>("CmbMic").SelectedIndex; cfg.MicId = mic > 0 ? mics[mic - 1].Key : "";
-        string app = Get<TextBox>("TxtVoiceApp").Text.Trim();
-        cfg.VoiceApp = app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app.Substring(0, app.Length - 4) : app;
+        cfg.VoiceApps = pendingOwn.ToArray();
         cfg.Folder = Get<TextBox>("TxtFolder").Text;
         int enc = Get<ComboBox>("CmbEncoder").SelectedIndex; cfg.Encoder = enc > 0 ? Recorder.Encoders[enc - 1] : "auto";
         cfg.Save();
@@ -506,16 +549,45 @@ partial class Shell
 
     // ---------- player
 
+    string PlayTemp(int ticket) { return Path.Combine(cfg.Folder, ".buffer", "play_" + ticket + ".mp4"); }
+
+    void CleanPlayTemp()
+    {
+        try { foreach (var f in Directory.GetFiles(Path.Combine(cfg.Folder, ".buffer"), "play_*.mp4")) try { File.Delete(f); } catch (IOException) { } }
+        catch (IOException) { }
+    }
+
+    // The Windows player behind MediaElement stays silent on files with several audio tracks.
+    // So it gets a copy with the picture and only track 1, the mix. Copying streams takes about a second per GB.
     void OpenPlayer(string file, string title)
     {
         var player = Get<MediaElement>("Player");
-        playing = file; paused = false;
+        player.Stop(); player.Close(); player.Source = null;
+        CleanPlayTemp();
+        playing = file; paused = false; playLoading = true;
+        int ticket = ++playTicket;
         Get<TextBlock>("PlayerTitle").Text = title;
         PlayIcon();
         Get<Grid>("PlayerView").Visibility = Visibility.Visible;
-        player.Volume = Get<Slider>("SliderVolume").Value;
-        player.Source = new Uri(file);
-        player.Play();
+        new Thread(() =>
+        {
+            string temp = PlayTemp(ticket); bool ok = false;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(temp));
+                string err = FFmpeg.Run("-y -i \"" + file + "\" -map 0:v -map 0:a:0? -c copy \"" + temp + "\"", out ok);
+                if (!ok) Log.Write("Abspiel-Kopie fehlgeschlagen, spiele Original: " + err.Split('\n').Last().Trim());
+            }
+            catch (Exception e) { Log.Write("Abspiel-Kopie: " + e.Message); }
+            OnUi(() =>
+            {
+                if (ticket != playTicket || playing != file) return; // closed or switched meanwhile
+                playLoading = false;
+                player.Volume = Get<Slider>("SliderVolume").Value;
+                player.Source = new Uri(ok ? temp : file);
+                if (paused) player.Pause(); else player.Play();
+            });
+        }) { IsBackground = true }.Start();
     }
 
     void ClosePlayer()
@@ -523,7 +595,8 @@ partial class Shell
         if (playing == null) return;
         var player = Get<MediaElement>("Player");
         player.Stop(); player.Close(); player.Source = null; // lets go of the file
-        playing = null;
+        playing = null; playLoading = false; playTicket++;
+        CleanPlayTemp();
         Get<TextBox>("PlayerName").Visibility = Visibility.Collapsed; Get<TextBlock>("PlayerTitle").Visibility = Visibility.Visible;
         Get<Grid>("PlayerView").Visibility = Visibility.Collapsed;
     }
@@ -645,8 +718,9 @@ partial class Shell
         {
             var player = Get<MediaElement>("Player"); var seek = Get<Slider>("SliderSeek");
             double total = player.NaturalDuration.HasTimeSpan ? player.NaturalDuration.TimeSpan.TotalSeconds : 0, at = player.Position.TotalSeconds;
+            if (total > 0 && at >= total) { at = total; if (!paused) { player.Pause(); paused = true; PlayIcon(); } } // some files never report their end
             seekFromCode = true; seek.Maximum = Math.Max(1, total); seek.Value = at; seekFromCode = false;
-            Get<TextBlock>("PlayerTime").Text = Ui.Time(at) + " / " + Ui.Time(total);
+            Get<TextBlock>("PlayerTime").Text = playLoading ? "Lade …" : Ui.Time(at) + " / " + Ui.Time(total);
         }
         if (r == null) return;
 
@@ -663,12 +737,13 @@ partial class Shell
         {
             Action<string, AudioSource> show = (key, a) =>
             {
-                Get<ProgressBar>("Meter" + key).Value = a == null ? 0 : Ui.Meter(a.Level);
-                Get<TextBlock>("St" + key).Text = a == null ? "keine Sprach-App eingestellt"
-                    : key == "Voice" && cfg.ExcludedApps.Contains(cfg.VoiceApp, StringComparer.OrdinalIgnoreCase) ? "steht auf „Nicht aufnehmen“"
-                    : a.Status != "ok" ? a.Status : a.Level > 0.01 ? "Ton da" : "still";
+                Get<ProgressBar>("Meter" + key).Value = Ui.Meter(a.Level);
+                Get<TextBlock>("St" + key).Text = a.Status != "ok" ? a.Status : a.Level > 0.01 ? "Ton da" : "still";
             };
-            show("Game", r.Game); show("Voice", r.Voice); show("Mic", r.Mic);
+            show("Game", r.Game); show("Mic", r.Mic);
+            Get<ProgressBar>("MeterVoice").Value = r.Voices.Count == 0 ? 0 : Ui.Meter(r.Voices.Max(v => v.Value.Level));
+            Get<TextBlock>("StVoice").Text = r.Voices.Count == 0 ? "keine ausgewählt"
+                : string.Join(", ", r.Voices.Select(v => cfg.ExcludedApps.Contains(v.Key, StringComparer.OrdinalIgnoreCase) ? v.Key + " ausgeschlossen" : v.Value.Status != "ok" ? v.Value.Status : v.Key + (v.Value.Level > 0.01 ? ": Ton da" : ": still")));
             Get<TextBlock>("TxtPrograms").Text = r.Game.Info;
         }
         else if (page == "Video")
@@ -719,7 +794,7 @@ partial class Shell
         row("Rechenlast", cpuText);
         sb.AppendLine();
         row("Mikrofon", Ui.Db(r.Mic.Level).PadRight(9) + r.Mic.Status);
-        row(cfg.VoiceApp == "" ? "Sprach-App" : cfg.VoiceApp, r.Voice == null ? "aus" : Ui.Db(r.Voice.Level).PadRight(9) + r.Voice.Status);
+        foreach (var v in r.Voices) row("Eigene Spur", Ui.Db(v.Value.Level).PadRight(9) + v.Key + ", " + v.Value.Status);
         row("Spiel-Spur", Ui.Db(r.Game.Level).PadRight(9) + r.Game.Status);
         row("Nie aufnehmen", cfg.ExcludedApps.Length == 0 ? "-" : string.Join(", ", cfg.ExcludedApps));
         foreach (var tap in r.Game.Levels()) row("", "  " + Ui.Db(tap.Value).PadRight(9) + tap.Key);

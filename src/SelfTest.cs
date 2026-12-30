@@ -148,13 +148,14 @@ static class SelfTest
     public static int Record(string dir, int seconds, string encoder, string[] excluded)
     {
         var cfg = new Config { Folder = dir, Encoder = encoder, ExcludedApps = excluded, BeforeSeconds = Math.Min(seconds, 10), AfterSeconds = 2 };
+        cfg.Upgrade();
         string saved = null;
         using (var rec = new Recorder(cfg))
         {
             rec.ClipSaved += f => saved = f;
             Thread.Sleep(seconds * 1000);
             Console.WriteLine("Video " + rec.VideoStatus + " (" + rec.Encoder + "), Puffer " + rec.Buffered.ToString("F1") + " s, Spiel " + rec.Game.Status +
-                ", " + cfg.VoiceApp + " " + rec.Voice.Status + ", Mikro " + rec.Mic.Status);
+                ", " + string.Join(", ", rec.Voices.Select(v => v.Key + " " + v.Value.Status)) + ", Mikro " + rec.Mic.Status);
             rec.Clip("Test");
             for (int i = 0; i < 200 && saved == null; i++) Thread.Sleep(100);
         }

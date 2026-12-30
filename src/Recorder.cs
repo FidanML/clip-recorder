@@ -119,7 +119,8 @@ class Recorder : IDisposable
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Process ffmpeg;
     public readonly GameAudio Game;
-    public readonly AudioCapture Voice, Mic;
+    public readonly AudioCapture Mic;
+    public readonly List<KeyValuePair<string, AudioCapture>> Voices = new List<KeyValuePair<string, AudioCapture>>(); // app name -> its own track
 
     public event Action<string> ClipSaved;
     public volatile string VideoStatus = "startet", Method = "", Encoder = "", LastError = "";
@@ -137,8 +138,9 @@ class Recorder : IDisposable
         foreach (var d in Directory.GetDirectories(buffer, "Clip_*")) try { Directory.Delete(d, true); } catch (Exception e) { Log.Write("Aufräumen: " + e.Message); }
         Log.Write("Aufnahme startet: " + cfg.BeforeSeconds + " s davor, " + cfg.AfterSeconds + " s danach, " + cfg.Fps + " fps, max. " + cfg.MaxMbit + " Mbit/s, Monitor " + cfg.Monitor);
         double keep = cfg.BeforeSeconds + cfg.AfterSeconds + 180;
-        Game = new GameAudio(cfg.VoiceApp, () => cfg.ExcludedApps, new AudioRing(Path.Combine(buffer, "game.pcm"), keep));
-        if (cfg.VoiceApp != "") Voice = new AudioCapture(Source.OnlyApp, cfg.VoiceApp, new AudioRing(Path.Combine(buffer, "voice.pcm"), keep));
+        Game = new GameAudio(cfg.VoiceApps, () => cfg.ExcludedApps, new AudioRing(Path.Combine(buffer, "game.pcm"), keep));
+        for (int i = 0; i < cfg.VoiceApps.Length; i++)
+            Voices.Add(new KeyValuePair<string, AudioCapture>(cfg.VoiceApps[i], new AudioCapture(Source.OnlyApp, cfg.VoiceApps[i], new AudioRing(Path.Combine(buffer, "app_" + i + ".pcm"), keep))));
         Mic = new AudioCapture(Source.Mic, cfg.MicId, new AudioRing(Path.Combine(buffer, "mic.pcm"), keep));
         video = new Thread(VideoLoop) { IsBackground = true };
         video.Start();
@@ -369,7 +371,9 @@ class Recorder : IDisposable
 
             var tracks = new List<KeyValuePair<string, AudioSource>>();
             if (cfg.RecordGame) tracks.Add(new KeyValuePair<string, AudioSource>("Spiel und Windows", Game));
-            if (cfg.RecordVoice && Voice != null && !cfg.ExcludedApps.Contains(cfg.VoiceApp, StringComparer.OrdinalIgnoreCase)) tracks.Add(new KeyValuePair<string, AudioSource>(cfg.VoiceApp, Voice));
+            if (cfg.RecordVoice)
+                foreach (var v in Voices)
+                    if (!cfg.ExcludedApps.Contains(v.Key, StringComparer.OrdinalIgnoreCase)) tracks.Add(new KeyValuePair<string, AudioSource>(v.Key, v.Value));
             if (cfg.RecordMic) tracks.Add(new KeyValuePair<string, AudioSource>("Mikrofon", Mic));
 
             string inputs = "", maps = "", mixIn = "";
@@ -407,7 +411,7 @@ class Recorder : IDisposable
         if (!video.Join(3000)) { try { var p = ffmpeg; if (p != null) p.Kill(); } catch { } video.Join(2000); }
         // An open clip is still written, just without the remaining seconds.
         for (int i = 0; i < 600; i++) { lock (segments) if (jobs.Count == 0) break; Thread.Sleep(100); }
-        Game.Dispose(); if (Voice != null) Voice.Dispose(); Mic.Dispose();
+        Game.Dispose(); foreach (var v in Voices) v.Value.Dispose(); Mic.Dispose();
         lock (segments) { foreach (var s in segments) TryDelete(s.File); segments.Clear(); }
     }
 }
