@@ -1,0 +1,33 @@
+Clip Recorder
+=============
+
+Nimmt dein Spiel im Hintergrund auf und behält nur die letzten Minuten.
+Sagst du deinen Spruch (z. B. "clip that"), wird daraus ein Video.
+Alles läuft auf deinem PC, nichts wird hochgeladen.
+
+Erste Schritte
+--------------
+1. Clip Recorder starten. Die Aufnahme läuft sofort.
+2. Seite "Spruch" öffnen, "Spruch anlernen": 5x sagen, dann 15 Sekunden normal reden.
+3. Spielen. Spruch sagen. Der Clip landet unter Videos\Clips und in der Liste im Programm.
+
+Das X schließt nur das Fenster, die Aufnahme läuft weiter.
+Ganz beenden: Rechtsklick auf das Symbol neben der Uhr, "Beenden".
+
+Gut zu wissen
+-------------
+- Braucht Windows 10 (Version 2004 oder neuer) oder Windows 11.
+- Spiel am besten im randlosen Fenster (Borderless) laufen lassen.
+- Aufgenommen wird der ganze Monitor, nicht nur das Spiel.
+- Mit Nvidia- oder AMD-Grafikkarte rechnet die Grafikkarte. Ohne übernimmt der Prozessor, das kostet Leistung.
+- Wenn etwas nicht stimmt: Seite "Diagnose", dort "Alles kopieren".
+
+Entfernen
+---------
+Windows-Einstellungen > Apps > Clip Recorder > Deinstallieren. Deine Clips bleiben erhalten.
+
+FFmpeg
+------
+Dieses Paket enthält FFmpeg (ffmpeg.exe), ein unverändertes Build von https://www.gyan.dev/ffmpeg/builds/
+FFmpeg steht unter der GNU General Public License Version 3, siehe ffmpeg-LICENSE.txt.
+Quelltext: https://ffmpeg.org/download.html und https://github.com/GyanD/codexffmpeg

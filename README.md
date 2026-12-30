@@ -11,6 +11,15 @@ Nimmt im Hintergrund dauernd den Bildschirm auf und behält nur die letzten Minu
 
 Braucht Windows 10 2004 oder neuer und `ffmpeg` (Version mit `ddagrab`) im PATH oder als `bin\ffmpeg.exe`.
 
+## Weitergeben
+
+`installer\build.cmd` baut `dist\ClipRecorder-Setup.exe` (ca. 90 MB): eine Datei mit Programm, ffmpeg und Uninstaller.
+Das Setup fragt nach dem Ordner, braucht keine Admin-Rechte und trägt sich unter "Apps" in Windows ein.
+Ohne Fenster: `ClipRecorder-Setup.exe /silent [/dir:ORDNER] [/nodesktop] [/autostart]`.
+
+Die Setup-Datei ist nicht signiert. Windows zeigt beim ersten Start "Der Computer wurde durch Windows geschützt";
+weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
+
 ## Wie es funktioniert
 
 - **Bild:** ffmpeg greift den Monitor über Windows Graphics Capture ab, die Grafikkarte komprimiert (NVENC, AMF, sonst CPU).
