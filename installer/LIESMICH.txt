@@ -8,8 +8,8 @@ Alles läuft auf deinem PC, nichts wird hochgeladen.
 Erste Schritte
 --------------
 1. Clip Recorder starten. Die Aufnahme läuft sofort.
-2. Seite "Spruch" öffnen, "Spruch anlernen": 5x sagen, dann 15 Sekunden normal reden.
-3. Spielen. Spruch sagen. Der Clip landet unter Videos\Clips und in der Liste im Programm.
+2. Die Einführung zeigt alles und lernt deinen Spruch an (freiwillig).
+3. Spielen. Spruch sagen oder Strg + Alt + C drücken. Der Clip landet unter Videos\Clips und in der Liste im Programm.
 
 Das X schließt nur das Fenster, die Aufnahme läuft weiter.
 Ganz beenden: Rechtsklick auf das Symbol neben der Uhr, "Beenden".

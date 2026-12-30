@@ -1,7 +1,7 @@
 # Clip Recorder (Arbeitstitel)
 
 Nimmt im Hintergrund dauernd den Bildschirm auf und behält nur die letzten Minuten. Sagst du deinen Spruch
-(z. B. "clip that"), wird daraus ein Video. Läuft komplett lokal, ohne KI-Modell.
+(z. B. "clip that") oder drückst deine Tastenkombination (Standard: Strg + Alt + C), wird daraus ein Video. Läuft komplett lokal, ohne KI-Modell.
 
 ## Download
 

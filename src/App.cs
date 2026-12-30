@@ -26,6 +26,7 @@ public class Config
     public string ClipView = "grid"; public int ClipSort = 0;
     public string Encoder = "auto"; // or one of Recorder.Encoders
     public bool TutorialDone;
+    public int HotkeyMods = 3, HotkeyKey = 0x43; // Ctrl+Alt+C; key 0 = off
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
     public static readonly string Phrases = Path.Combine(Data, "phrases");
@@ -228,7 +229,8 @@ partial class Shell
 
         try { Get<TextBox>("TxtLog").Text = string.Join("\r\n", File.ReadAllLines(Log.FilePath).Reverse().Take(60).Reverse()) + "\r\n"; } catch (IOException) { }
         Log.Line += s => OnUi(() => { var box = Get<TextBox>("TxtLog"); if (box.Text.Length > 60000) box.Text = box.Text.Substring(30000); box.AppendText(s + "\r\n"); box.ScrollToEnd(); });
-        win.PreviewKeyDown += (s, e) => { if (playing == null || Get<TextBox>("PlayerName").IsVisible) return;
+        win.PreviewKeyDown += (s, e) => { if (HotkeyCapture(e)) return;
+            if (playing == null || Get<TextBox>("PlayerName").IsVisible) return;
             if (e.Key == System.Windows.Input.Key.F2) { renamePlaying(); e.Handled = true; }
             if (e.Key == System.Windows.Input.Key.Escape) { ClosePlayer(); e.Handled = true; } };
         win.Closing += (s, e) =>
@@ -236,11 +238,13 @@ partial class Shell
             ClosePlayer();
             if (quitting) return;
             e.Cancel = true; win.Hide();
+            hotkeyCapturing = false; HotkeyRegister(true);
             tray.ShowBalloonTip(3000, "Clip Recorder", "Läuft weiter. Beenden: Rechtsklick auf dieses Symbol.", WF.ToolTipIcon.Info);
         };
         timer.Tick += delegate { Tick(); };
         timer.Start();
         win.Show();
+        HotkeyInit();
         Start();
         RefreshClips();
         if (!cfg.TutorialDone) StartTour();
@@ -604,9 +608,10 @@ partial class Shell
         {
             Get<TextBlock>("Headline").Text = state;
             string span = Ui.Length(cfg.BeforeSeconds) + " davor und " + Ui.Length(cfg.AfterSeconds) + " danach";
-            Get<TextBlock>("Subline").Text = phrases.Count == 0
-                ? "Noch kein Spruch angelernt. Clippen geht bis dahin über den Knopf. Gespeichert werden " + span + "."
-                : "Sag " + string.Join(" oder ", phrases.Select(p => "„" + p.Name + "“")) + ". Gespeichert werden " + span + ".";
+            var ways = phrases.Select(p => "sag „" + p.Name + "“").ToList();
+            if (hotkeyActive) ways.Add("drück " + HotkeyText);
+            string how = ways.Count == 0 ? "Clippen geht gerade nur über den Knopf." : char.ToUpper(ways[0][0]) + string.Join(" oder ", ways).Substring(1) + ".";
+            Get<TextBlock>("Subline").Text = how + " Gespeichert werden " + span + ".";
         }
         else if (page == "Audio")
         {

@@ -50,15 +50,15 @@ partial class Shell
         string names = string.Join(" oder ", phrases.Select(p => "„" + p.Name + "“"));
         if (tourStep == 2)
         {
-            Tour<TextBlock>("TourPhraseState").Text = phrases.Count == 0 ? "Noch kein Spruch angelernt." : "Angelernt: " + names + ". Du kannst weitergehen oder noch einen anlernen.";
+            Tour<TextBlock>("TourPhraseState").Text = phrases.Count == 0 ? "Noch kein Spruch angelernt. Das ist freiwillig: Clippen geht auch mit " + (hotkeyActive ? HotkeyText : "dem Knopf im Programm") + "." : "Angelernt: " + names + ". Du kannst weitergehen oder noch einen anlernen.";
             Tour<Button>("TourTeach").Content = phrases.Count == 0 ? "Spruch anlernen" : "Noch einen anlernen";
         }
         if (tourStep == 3)
         {
-            Tour<TextBlock>("TourTryText").Text = phrases.Count == 0
-                ? "Du hast noch keinen Spruch. Du kannst trotzdem einen ersten Clip mit dem Knopf unten machen."
-                : "Sag jetzt " + names + ". Clip Recorder speichert dann die letzten Sekunden als ersten Clip.";
-            if (!tourWaiting && tourClip == null) Tour<TextBlock>("TourTryState").Text = phrases.Count == 0 ? "" : "Ich höre zu …";
+            string key = hotkeyActive ? "drück " + HotkeyText : "nimm den Knopf unten";
+            Tour<TextBlock>("TourTryText").Text = (phrases.Count == 0 ? "Ohne Spruch geht es auch: " + key + "." : "Sag jetzt " + names + " oder " + key + ".")
+                + " Clip Recorder speichert dann die letzten Sekunden als ersten Clip.";
+            if (!tourWaiting && tourClip == null) Tour<TextBlock>("TourTryState").Text = phrases.Count == 0 ? "Bereit." : "Ich höre zu …";
         }
         Tour<Button>("TourNext").Content = tourStep < 3 ? "Weiter" : tourClip != null ? "Clip ansehen" : "Fertig";
     }
@@ -90,7 +90,7 @@ partial class Shell
         if (tourWaiting || tourClip != null) return true;
         tourWaiting = true;
         rec.Clip(reason, Math.Min(20, cfg.BeforeSeconds), 3);
-        Tour<TextBlock>("TourTryState").Text = (reason == "Knopf" ? "Clip läuft." : "Erkannt!") + " Speichere die letzten Sekunden …";
+        Tour<TextBlock>("TourTryState").Text = (reason.StartsWith("\"") ? "Erkannt!" : "Clip läuft.") + " Speichere die letzten Sekunden …";
         return true;
     }
 

@@ -14,7 +14,7 @@
         </DockPanel>
         <DockPanel Margin="0,0,0,16">
           <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE720;" Width="34" FontSize="18"/>
-          <TextBlock TextWrapping="Wrap" Text="Passiert etwas Krasses, sagst du deinen Spruch. Dann werden die Minuten davor als Clip gespeichert."/>
+          <TextBlock TextWrapping="Wrap" Text="Passiert etwas Krasses, sagst du deinen Spruch oder drückst deine Tastenkombination. Dann werden die Minuten davor als Clip gespeichert."/>
         </DockPanel>
         <DockPanel Margin="0,0,0,16">
           <TextBlock Style="{StaticResource Icon}" Foreground="{StaticResource Accent}" Text="&#xE72E;" Width="34" FontSize="18"/>
