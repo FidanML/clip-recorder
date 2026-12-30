@@ -24,6 +24,7 @@ class GameAudio : AudioSource
     long done = (long)(Clock.Now * AudioRing.Rate);
     volatile bool stop;
     public volatile string Info = "";
+    public static volatile bool SelfPlays; // this program plays sound itself (voice chat mix), which must stay out of the clip
 
     public List<KeyValuePair<string, float>> Levels() { lock (taps) return taps.Values.Select(t => new KeyValuePair<string, float>(t.Name, t.Capture.Level)).ToList(); }
 
@@ -78,7 +79,8 @@ class GameAudio : AudioSource
         mixer = procs.Values.Select(p => p.Name).FirstOrDefault(IsMixer);
         var skip = excluded();
         // Windows can leave out only one program per capture. With more to leave out, programs are captured one by one too.
-        if (mixer == null && skip.Length == 0 && ownTrack.Length <= 1) return new HashSet<int> { 0 };
+        // A capture of everything but one app includes this program, so with an own track and our own sound playing, go one by one as well.
+        if (mixer == null && skip.Length == 0 && (ownTrack.Length == 0 || ownTrack.Length == 1 && !SelfPlays)) return new HashSet<int> { 0 };
         int self = Process.GetCurrentProcess().Id;
         // An own track holds one running copy of its app (the oldest, with everything it started).
         // Further copies of the same program stay in this track, so their sound is not lost.

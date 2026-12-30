@@ -30,6 +30,16 @@ public class Config
     public bool TutorialDone;
     public string[] ExcludedApps = new string[0]; // process names whose sound never ends up in a clip
     public int HotkeyMods = 3, HotkeyKey = 0x43; // Ctrl+Alt+C; key 0 = off
+    // editor, remembered between clips
+    public int EditFormat = 0, EditTitleSize = 90, EditTitleColor = 0, EndSeconds = 3;
+    public bool EditTitleFirst, EndCard = true;
+    public string EndLine1 = "Mehr davon live auf", EndLine2 = "twitch.tv/deinname";
+    // voice chat mix: microphone plus programs into a virtual cable
+    public bool MixOn;
+    public string[] MixApps = new string[0];
+    public string MixOutput = ""; // device id, "" = find VB-Cable by itself
+    public int MixMicGain = 100, MixAppGain = 50;
+    public bool MixDuck = true;
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
     public static readonly string Phrases = Path.Combine(Data, "phrases");
@@ -261,6 +271,7 @@ partial class Shell
         win.Show();
         HotkeyInit();
         Start();
+        StartMix();
         RefreshClips();
         CleanPlayTemp();
         if (!cfg.TutorialDone) StartTour();
@@ -271,7 +282,7 @@ partial class Shell
 
     void Quit()
     {
-        quitting = true; timer.Stop(); cfg.Save(); Stop();
+        quitting = true; timer.Stop(); cfg.Save(); Stop(); StopMix();
         tray.Visible = false; tray.Dispose(); toast.Close();
         Application.Current.Shutdown();
     }
@@ -301,6 +312,7 @@ partial class Shell
         };
         Get<Button>("BtnReveal").Click += delegate { if (playing != null) Reveal(playing); };
         Get<Button>("BtnDelete").Click += delegate { DeletePlaying(); };
+        Get<Button>("BtnEdit").Click += delegate { OpenEditor(playing); };
         renamePlaying = Inline(Get<TextBlock>("PlayerTitle"), Get<TextBox>("PlayerName"), () => Path.GetFileNameWithoutExtension(playing), RenamePlaying);
         seek.ValueChanged += delegate { if (!seekFromCode) player.Position = TimeSpan.FromSeconds(seek.Value); };
         volume.ValueChanged += delegate { player.Volume = volume.Value; };
@@ -386,6 +398,7 @@ partial class Shell
         Get<RadioButton>(cfg.ClipView == "list" ? "ViewList" : "ViewGrid").IsChecked = true;
         Get<RadioButton>("ViewGrid").Checked += delegate { cfg.ClipView = "grid"; cfg.Save(); RefreshClips(); };
         Get<RadioButton>("ViewList").Checked += delegate { cfg.ClipView = "list"; cfg.Save(); RefreshClips(); };
+        WireMix();
         Labels();
         loading = false;
     }
@@ -466,6 +479,7 @@ partial class Shell
         cfg.Save();
         Get<Border>("ApplyBar").Visibility = Visibility.Collapsed;
         Start();
+        RestartMix(); // the microphone may have changed
         RefreshClips();
     }
 
@@ -745,6 +759,7 @@ partial class Shell
             Get<TextBlock>("StVoice").Text = r.Voices.Count == 0 ? "keine ausgewählt"
                 : string.Join(", ", r.Voices.Select(v => cfg.ExcludedApps.Contains(v.Key, StringComparer.OrdinalIgnoreCase) ? v.Key + " ausgeschlossen" : v.Value.Status != "ok" ? v.Value.Status : v.Key + (v.Value.Level > 0.01 ? ": Ton da" : ": still")));
             Get<TextBlock>("TxtPrograms").Text = r.Game.Info;
+            MixTick();
         }
         else if (page == "Video")
         {
@@ -797,6 +812,7 @@ partial class Shell
         foreach (var v in r.Voices) row("Eigene Spur", Ui.Db(v.Value.Level).PadRight(9) + v.Key + ", " + v.Value.Status);
         row("Spiel-Spur", Ui.Db(r.Game.Level).PadRight(9) + r.Game.Status);
         row("Nie aufnehmen", cfg.ExcludedApps.Length == 0 ? "-" : string.Join(", ", cfg.ExcludedApps));
+        row("Voice-Chat", MixFacts());
         foreach (var tap in r.Game.Levels()) row("", "  " + Ui.Db(tap.Value).PadRight(9) + tap.Key);
         sb.AppendLine();
         var l = listener;
@@ -939,6 +955,7 @@ partial class Shell
     StackPanel Actions(ClipInfo c)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(IconButton("\uE70F", "Bearbeiten (TikTok, Reels, Shorts)", () => OpenEditor(c.File)));
         row.Children.Add(IconButton("\uE838", "Im Ordner zeigen", () => Reveal(c.File)));
         row.Children.Add(IconButton("\uE74D", "Löschen", () => DeleteClip(c.File)));
         return row;

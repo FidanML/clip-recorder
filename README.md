@@ -24,6 +24,8 @@ Welcher Weg aktiv ist, steht auf der Seite "Bild".
 
 ## Selbst bauen
 
+Jede Änderung auf GitHub wird automatisch gebaut (Actions, Reiter „Build“). Die fertige `ClipRecorder-Setup.exe` liegt dort unter „Artifacts“.
+
 
 1. `build.cmd` ausführen (nutzt den C#-Compiler, der in Windows steckt)
 2. `bin\ClipRecorder.exe` starten, die Einführung führt durch das Anlernen des Spruchs
@@ -54,6 +56,13 @@ weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
 - **Clip-Länge:** Ende exakt, Anfang bis zu 1 Sekunde früher (Schnitt nur an ganzen Stücken).
 - **Clips:** Die Startseite zeigt alle Videos im Clip-Ordner, als Kacheln oder Liste, sortierbar. Klick aufs Bild spielt den
   Clip im Programm ab. Der Player bekommt dafür eine Kopie mit nur der Mix-Spur, weil er bei mehreren Tonspuren stumm bleibt. Umbenennen: Doppelklick auf den Namen, tippen, Enter. Löschen legt in den Papierkorb.
+- **Editor:** Knopf „Bearbeiten“ im Player oder das Stift-Symbol an einem Clip. Macht daraus ein Video für TikTok, Reels oder Shorts:
+  Hochformat 1080 × 1920 (Ausschnitt mit der Maus verschieben, oder ganzes Bild mit unscharfem Hintergrund), mehrere Stücke
+  hintereinander (Tasten I und O), ein Titel und eine Endkarte, z. B. mit deinem Twitch-Kanal. Das Ergebnis landet als
+  „… (Short).mp4“ bei den Clips. Gerechnet wird auf der Grafikkarte, sonst auf dem Prozessor.
+- **Ton in den Voice-Chat:** Auf der Seite „Ton“. Schickt das Mikrofon zusammen mit gewählten Programmen (YouTube, Spotify …)
+  in [VB-Cable](https://vb-audio.com/Cable/). In Discord oder im Spiel „CABLE Output“ als Mikrofon wählen, dann hören die
+  anderen die Musik mit. Lautstärke getrennt einstellbar, auf Wunsch wird die Musik leiser, solange du redest.
 - **Oberfläche:** WPF, Layout in `src/*.xaml`, wird in die EXE eingebettet.
 - Einstellungen und Sprüche liegen in `bin\data`, der Puffer in `<Speicherort>\.buffer`.
 
