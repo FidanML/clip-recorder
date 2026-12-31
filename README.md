@@ -5,9 +5,11 @@ Nimmt im Hintergrund dauernd den Bildschirm auf und behält nur die letzten Minu
 
 ## Download
 
-**[ClipRecorder-Setup.exe herunterladen](https://github.com/FidanML/clip-recorder/releases/latest/download/ClipRecorder-Setup.exe)** (ca. 90 MB, Windows 10 ab Version 2004 oder Windows 11)
+**[ClipRecorder-Setup.exe herunterladen](https://github.com/FidanML/clip-recorder/releases/latest/download/ClipRecorder-Setup.exe)** (ca. 40 MB, Windows 10 ab Version 2004 oder Windows 11)
 
 Setup starten, Ordner wählen, fertig. Beim ersten Start führt eine kurze Einführung bis zum ersten Clip.
+
+**Updates:** Ab Version 0.3.0 schaut das Programm selbst nach, ob es eine neue Version gibt. Dann erscheint unten links „Update verfügbar“; ein Klick auf „Jetzt aktualisieren“ lädt sie, installiert sie in den gleichen Ordner und startet neu. Einstellungen, Sprüche und Clips bleiben.
 
 Die Datei ist nicht signiert. Windows zeigt deshalb "Der Computer wurde durch Windows geschützt";
 weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".

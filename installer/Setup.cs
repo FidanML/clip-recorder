@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Clip Recorder Setup")]
 [assembly: AssemblyProduct("Clip Recorder")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 // One source, two programs:
 //   ClipRecorder-Setup.exe  has payload.zip embedded and installs it
@@ -20,7 +20,7 @@ using Microsoft.Win32;
 // Installs per user (no admin rights). The app keeps its settings in <folder>\data, so the folder must be writable.
 static class Setup
 {
-    const string Name = "Clip Recorder", Exe = "ClipRecorder.exe", Version = "0.2.0";
+    const string Name = "Clip Recorder", Exe = "ClipRecorder.exe", Version = "0.3.0"; // keep equal to Updater.Current in src\Update.cs
     const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ClipRecorder";
     // Everything the installer puts into the folder. The uninstaller removes exactly these, never the folder blindly.
     static readonly string[] Files = { Exe, "ffmpeg.exe", "Uninstall.exe", "LIESMICH.txt", "ffmpeg-LICENSE.txt" };
@@ -32,7 +32,7 @@ static class Setup
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
-    // Setup:     [/silent] [/dir:FOLDER] [/nodesktop] [/autostart]   (without /silent a window asks for the folder)
+    // Setup:     [/silent] [/dir:FOLDER] [/nodesktop] [/autostart] [/start]   (without /silent a window asks for the folder)
     // Uninstall: [/silent] [/purge]   (purge also removes settings and phrases)
     [STAThread]
     static int Main(string[] args)
@@ -43,7 +43,12 @@ static class Setup
         try
         {
             if (Payload() == null || args.Contains("/uninstall")) return Uninstall(args, silent);
-            if (silent) { Install(!args.Contains("/nodesktop"), args.Contains("/autostart"), null); return 0; }
+            if (silent)
+            {
+                try { Install(!args.Contains("/nodesktop"), args.Contains("/autostart"), null); }
+                finally { if (args.Contains("/start") && File.Exists(Path.Combine(Dir, Exe))) Process.Start(Path.Combine(Dir, Exe)); } // update from inside the app: start it again
+                return 0;
+            }
             Application.EnableVisualStyles();
             Application.Run(new InstallForm());
             return 0;

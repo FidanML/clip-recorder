@@ -255,6 +255,7 @@ partial class Shell
             trayRec = new WF.MenuItem("Aufnahme beenden", delegate { ToggleRecording(); }),
             new WF.MenuItem("Beenden", delegate { Quit(); }) });
         Get<Button>("BtnRecToggle").Click += delegate { ToggleRecording(); };
+        Get<Button>("BtnUpdate").Click += delegate { RunUpdate(); };
 
         try { Get<TextBox>("TxtLog").Text = string.Join("\r\n", File.ReadAllLines(Log.FilePath).Reverse().Take(60).Reverse()) + "\r\n"; } catch (IOException) { }
         Log.Line += s => OnUi(() => { var box = Get<TextBox>("TxtLog"); if (box.Text.Length > 60000) box.Text = box.Text.Substring(30000); box.AppendText(s + "\r\n"); box.ScrollToEnd(); });
@@ -276,6 +277,7 @@ partial class Shell
         HotkeyInit();
         Start();
         StartMix();
+        UpdateCheck();
         RefreshClips();
         CleanPlayTemp();
         if (!cfg.TutorialDone) StartTour();
