@@ -115,9 +115,30 @@ partial class Shell
 
     void RestartMix() { StopMix(); StartMix(); }
 
+    DateTime mixChecked;
+
+    // The usual mistake: Windows itself plays to the cable, then nothing arrives in the headset.
+    void CheckWindowsSound()
+    {
+        if (DateTime.Now - mixChecked < TimeSpan.FromSeconds(2)) return;
+        mixChecked = DateTime.Now;
+        string outName = "", callName = "", micName = "";
+        try { outName = Wasapi.DefaultOutputName(0); callName = Wasapi.DefaultOutputName(2); micName = Wasapi.DefaultMicName(); }
+        catch (Exception e) { Log.Write("Windows-Ton prüfen: " + e.Message); }
+        bool outCable = outName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0 || callName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0;
+        bool micCable = cfg.MicId == "" && micName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0;
+        var parts = new List<string>();
+        if (outCable) parts.Add("Windows gibt den Ton gerade auf „" + (outName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0 ? outName : callName) + "“ aus, deshalb hörst du im Kopfhörer nichts. "
+            + "Rechtsklick auf das Lautsprecher-Symbol unten rechts, „Soundeinstellungen“, bei „Ausgabe“ deinen Kopfhörer wählen. In Discord bei Einstellungen, Sprache und Video, „Ausgabegerät“ ebenfalls den Kopfhörer.");
+        if (micCable) parts.Add("Das Windows-Mikrofon ist „" + micName + "“. Stell in Windows dein echtes Mikrofon ein, „CABLE Output“ nur in Discord oder im Spiel als Eingabegerät.");
+        Get<Border>("MixWrongOut").Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Get<TextBlock>("MixWrongText").Text = string.Join("\n\n", parts);
+    }
+
     void MixTick()
     {
         var m = mix;
+        CheckWindowsSound();
         Get<DockPanel>("MixMissing").Visibility = (m != null ? m.Status == "VB-Cable nicht gefunden" : cableMissing) ? Visibility.Visible : Visibility.Collapsed;
         Get<ProgressBar>("MeterMix").Value = m == null ? 0 : Ui.Meter(m.OutLevel);
         Get<TextBlock>("StMix").Text = m == null ? "aus" : m.Status != "ok" ? m.Status : m.OutLevel > 0.01 ? "Ton geht raus" : "still";

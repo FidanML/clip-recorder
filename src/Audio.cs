@@ -252,6 +252,21 @@ static class Wasapi
         return id;
     }
 
+    // Name of the device Windows plays to by default (role 0 = programs, 2 = calls), "" when there is none.
+    public static string DefaultOutputName(int role)
+    {
+        IMMDevice d; string id;
+        if (Enumerator().GetDefaultAudioEndpoint(0, role, out d) < 0 || d == null) return "";
+        Check(d.GetId(out id));
+        Marshal.ReleaseComObject(d);
+        return OutputName(id);
+    }
+
+    public static string DefaultMicName()
+    {
+        try { return NameOf(DefaultMicId()); } catch (Exception) { return ""; }
+    }
+
     public static string NameOf(string id)
     {
         foreach (var m in Mics()) if (m.Key == id) return m.Value;

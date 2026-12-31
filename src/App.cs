@@ -32,7 +32,8 @@ public class Config
     public int HotkeyMods = 3, HotkeyKey = 0x43; // Ctrl+Alt+C; key 0 = off
     // editor, remembered between clips
     public int EditFormat = 0, EditTitleSize = 90, EditTitleColor = 0, EndSeconds = 3;
-    public bool EditTitleFirst, EndCard = true;
+    public int EditZoom = 100, EditTitlePlace = 0, EditClipVolume = 100, EditMusicVolume = 30;
+    public bool EditTitleFirst, EndCard = true, EditFade;
     public string EndLine1 = "Mehr davon live auf", EndLine2 = "twitch.tv/deinname";
     // voice chat mix: microphone plus programs into a virtual cable
     public bool MixOn;
@@ -228,7 +229,8 @@ partial class Shell
 
     Window win; Toast toast; WF.NotifyIcon tray;
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-    bool quitting, loading = true;
+    bool quitting, loading = true, recOff; // recOff: the user stopped the recording by hand
+    WF.MenuItem trayRec;
     string page = "Start";
     double cpuAt, cpuApp, cpuFf; string cpuText = "";
     string playing; bool paused, seekFromCode; double resumeAt; Action renamePlaying;
@@ -250,7 +252,9 @@ partial class Shell
         tray.ContextMenu = new WF.ContextMenu(new[] {
             new WF.MenuItem("Öffnen", delegate { ShowWindow(); }),
             new WF.MenuItem("Jetzt clippen", delegate { ClipNow("Knopf"); }),
+            trayRec = new WF.MenuItem("Aufnahme beenden", delegate { ToggleRecording(); }),
             new WF.MenuItem("Beenden", delegate { Quit(); }) });
+        Get<Button>("BtnRecToggle").Click += delegate { ToggleRecording(); };
 
         try { Get<TextBox>("TxtLog").Text = string.Join("\r\n", File.ReadAllLines(Log.FilePath).Reverse().Take(60).Reverse()) + "\r\n"; } catch (IOException) { }
         Log.Line += s => OnUi(() => { var box = Get<TextBox>("TxtLog"); if (box.Text.Length > 60000) box.Text = box.Text.Substring(30000); box.AppendText(s + "\r\n"); box.ScrollToEnd(); });
@@ -478,7 +482,7 @@ partial class Shell
         int enc = Get<ComboBox>("CmbEncoder").SelectedIndex; cfg.Encoder = enc > 0 ? Recorder.Encoders[enc - 1] : "auto";
         cfg.Save();
         Get<Border>("ApplyBar").Visibility = Visibility.Collapsed;
-        Start();
+        if (!recOff) Start();
         RestartMix(); // the microphone may have changed
         RefreshClips();
     }
@@ -500,6 +504,30 @@ partial class Shell
             LoadPhrases();
         }
         catch (Exception e) { rec = null; Log.Write("Start fehlgeschlagen: " + e.Message); Ui.Ask(win, "Aufnahme startet nicht", e.Message, "OK", null); }
+        RecToggleLook();
+    }
+
+    // The X next to "Aufnahme läuft": stops recording until the user starts it again here or in the tray menu.
+    void ToggleRecording()
+    {
+        if (rec != null)
+        {
+            if (rec.Pending > 0 && !Ui.Ask(win, "Aufnahme beenden?", "Gerade wird noch ein Clip gespeichert. Beim Beenden wird er nicht fertig.", "Beenden", "Weiter aufnehmen")) return;
+            recOff = true; Stop();
+            Log.Write("Aufnahme von Hand beendet");
+        }
+        else { recOff = false; Start(); Log.Write("Aufnahme von Hand gestartet"); }
+        RecToggleLook();
+    }
+
+    void RecToggleLook()
+    {
+        var b = Get<Button>("BtnRecToggle");
+        bool on = rec != null;
+        b.Content = on ? "\uE711" : "\uE768";
+        b.ToolTip = on ? "Aufnahme beenden. Bis du sie wieder startest, wird nichts aufgenommen und es gibt keine Clips." : "Aufnahme wieder starten";
+        System.Windows.Automation.AutomationProperties.SetName(b, on ? "Aufnahme beenden" : "Aufnahme starten");
+        if (trayRec != null) trayRec.Text = on ? "Aufnahme beenden" : "Aufnahme starten";
     }
 
     void Stop()
@@ -511,6 +539,7 @@ partial class Shell
             rec.Dispose(); rec = null;
             System.Windows.Input.Mouse.OverrideCursor = null;
         }
+        if (!quitting) RecToggleLook();
     }
 
     void ClipNow(string reason)
@@ -721,7 +750,7 @@ partial class Shell
     {
         var r = rec;
         bool ok = r != null && r.VideoStatus == "ok";
-        string state = r == null ? "Gestoppt" : r.Pending > 0 ? "Clip wird gespeichert" : ok ? "Aufnahme läuft" : "Bild: " + r.VideoStatus;
+        string state = r == null ? (recOff ? "Aufnahme beendet" : "Gestoppt") : r.Pending > 0 ? "Clip wird gespeichert" : ok ? "Aufnahme läuft" : "Bild: " + r.VideoStatus;
         double have = r == null ? 0 : Math.Min(r.Buffered, cfg.BeforeSeconds);
         Get<TextBlock>("StatusText").Text = state;
         Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill = Ui.Brush(ok ? "Accent" : "Muted");

@@ -13,10 +13,11 @@
         </DockPanel>
         <Border DockPanel.Dock="Bottom" Margin="14" Padding="14,12" CornerRadius="10" Background="{StaticResource Card}">
           <StackPanel>
-            <StackPanel Orientation="Horizontal">
+            <DockPanel>
+              <Button x:Name="BtnRecToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" FontSize="11" Margin="6,-6,-6,-6" Content="&#xE711;" ToolTip="Aufnahme beenden"/>
               <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Muted}" VerticalAlignment="Center"/>
-              <TextBlock x:Name="StatusText" Text="Startet" FontWeight="SemiBold" Margin="8,0,0,0"/>
-            </StackPanel>
+              <TextBlock x:Name="StatusText" Text="Startet" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </DockPanel>
             <TextBlock x:Name="BufferText" Style="{StaticResource Sub}" Margin="0,6,0,8" Text="Puffer 0:00 von 5:00"/>
             <ProgressBar x:Name="BufferBar" Style="{StaticResource Meter}" Height="4" Foreground="{StaticResource Accent}"/>
           </StackPanel>
@@ -171,6 +172,9 @@
                   <Button x:Name="BtnCable" DockPanel.Dock="Right" Content="VB-Cable herunterladen" Margin="10,0,0,0"/>
                   <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="Dafür braucht es das kostenlose VB-Cable. Einmal installieren, PC neu starten, fertig."/>
                 </DockPanel>
+                <Border x:Name="MixWrongOut" Margin="0,0,0,14" Padding="12,10" CornerRadius="8" Background="{StaticResource Field}" Visibility="Collapsed">
+                  <TextBlock x:Name="MixWrongText" Style="{StaticResource Sub}" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/>
+                </Border>
                 <Grid Margin="0,0,0,14">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
                   <TextBlock Text="Ins Kabel" VerticalAlignment="Center"/>
