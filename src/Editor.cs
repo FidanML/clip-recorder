@@ -414,16 +414,9 @@ class ClipEditor
                 thumbAspect = info.Width / (double)Math.Max(1, info.Height);
                 frame.Width = info.Width; frame.Height = info.Height;
                 overlay.Width = info.Width; overlay.Height = info.Height;
-                status.Text = "";
-                if (NoPlayer) // screenshots on a PC without sound: no player, the timeline still works
-                {
-                    ready = true;
-                    if (segs.Count == 0 && info.Seconds > 0) segs.Add(new Seg { From = 0, To = info.Seconds });
-                    Redraw(); DrawTrack(); ShowHint();
-                    return;
-                }
                 player.Source = new Uri(copy ?? file);
                 player.Play(); // MediaOpened pauses again, this only makes it load
+                status.Text = "";
                 Redraw();
             }));
 
@@ -1124,7 +1117,8 @@ class ClipEditor
             musicName.ToolTip = path;
             musicFields.Visibility = Visibility.Visible;
             music.Volume = musicVolume.Value / 100;
-            if (!NoPlayer) { music.Source = new Uri(path); music.Play(); } // MediaOpened pauses again when the preview is paused
+            music.Source = new Uri(path);
+            music.Play(); // MediaOpened pauses again when the preview is paused
         }
         DrawTrack();
     }
@@ -1329,42 +1323,12 @@ class ClipEditor
         if (Ui.Ask(w, "Video fertig", "„" + Path.GetFileNameWithoutExtension(target) + "“ liegt jetzt bei deinen Clips.", "Ansehen", "Weiter bearbeiten")) { Watch = target; w.Close(); }
     }
 
-    // ---------- screenshots of the editor (ClipRecorder.exe --shots), shows a made-up edit
-
-    public bool NoSave, NoPlayer;
-    public Window Win { get { return w; } }
-
-    public void Demo(string musicPath, string still)
-    {
-        if (still != null && File.Exists(still) && player.Opacity > 0)
-        {
-            var bi = new BitmapImage();
-            using (var fs = File.OpenRead(still)) { bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = fs; bi.EndInit(); }
-            bi.Freeze();
-            frame.Children.Insert(0, new Image { Source = bi, Stretch = Stretch.Fill }); // the player shows no picture in a rendered screenshot
-            player.Opacity = 0;
-        }
-        title.Text = "DAS WAR KNAPP!";
-        if (musicPath != null && File.Exists(musicPath)) SetMusic(musicPath);
-        zoomPic.Value = 130; cropX = 0.62; cropY = 0.4;
-        double len = Math.Max(4, info.Seconds);
-        segs = new List<Seg> { new Seg { From = len * 0.05, To = len * 0.3 }, new Seg { From = len * 0.42, To = len * 0.55, Speed = 0.5 }, new Seg { From = len * 0.65, To = len * 0.9 } };
-        undo.Push(Snapshot());
-        selected = 1;
-        outPos = SegStart(1) + segs[1].Len * 0.4;
-        SeekOut(outPos);
-        Redraw(); DrawTrack(); SyncSpeedBox(); ShowHint();
-        PlaceHead();
-        time.Text = T(outPos) + " / " + T(OutLen);
-    }
-
     void Save()
     {
         cfg.EditFormat = format.SelectedIndex; cfg.EditZoom = (int)zoomPic.Value;
         cfg.EditTitleSize = (int)titleSize.Value; cfg.EditTitleColor = color.SelectedIndex; cfg.EditTitlePlace = place.SelectedIndex; cfg.EditTitleFirst = titleFirst.IsChecked == true;
         cfg.EditClipVolume = (int)clipVolume.Value; cfg.EditMusicVolume = (int)musicVolume.Value; cfg.EditFade = fade.IsChecked == true;
         cfg.EndCard = endCard.IsChecked == true; cfg.EndLine1 = endLine1.Text; cfg.EndLine2 = endLine2.Text; cfg.EndSeconds = (int)endSeconds.Value;
-        if (NoSave) return;
         try { cfg.Save(); } catch (Exception e) { Log.Write("Einstellungen speichern: " + e.Message); }
     }
 
