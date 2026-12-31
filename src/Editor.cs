@@ -414,9 +414,16 @@ class ClipEditor
                 thumbAspect = info.Width / (double)Math.Max(1, info.Height);
                 frame.Width = info.Width; frame.Height = info.Height;
                 overlay.Width = info.Width; overlay.Height = info.Height;
+                status.Text = "";
+                if (NoPlayer) // screenshots on a PC without sound: no player, the timeline still works
+                {
+                    ready = true;
+                    if (segs.Count == 0 && info.Seconds > 0) segs.Add(new Seg { From = 0, To = info.Seconds });
+                    Redraw(); DrawTrack(); ShowHint();
+                    return;
+                }
                 player.Source = new Uri(copy ?? file);
                 player.Play(); // MediaOpened pauses again, this only makes it load
-                status.Text = "";
                 Redraw();
             }));
 
@@ -1117,8 +1124,7 @@ class ClipEditor
             musicName.ToolTip = path;
             musicFields.Visibility = Visibility.Visible;
             music.Volume = musicVolume.Value / 100;
-            music.Source = new Uri(path);
-            music.Play(); // MediaOpened pauses again when the preview is paused
+            if (!NoPlayer) { music.Source = new Uri(path); music.Play(); } // MediaOpened pauses again when the preview is paused
         }
         DrawTrack();
     }
@@ -1325,7 +1331,7 @@ class ClipEditor
 
     // ---------- screenshots of the editor (ClipRecorder.exe --shots), shows a made-up edit
 
-    public bool NoSave;
+    public bool NoSave, NoPlayer;
     public Window Win { get { return w; } }
 
     public void Demo(string musicPath, string still)

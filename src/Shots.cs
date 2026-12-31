@@ -45,7 +45,7 @@ static class Shots
         {
             Note("Editor öffnen");
             var cfg = new Config { Folder = Path.GetDirectoryName(clip) };
-            var ed = new ClipEditor(cfg, clip, "") { NoSave = true };
+            var ed = new ClipEditor(cfg, clip, "") { NoSave = true, NoPlayer = true };
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
             int step = 0;
             t.Tick += delegate
