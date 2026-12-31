@@ -60,9 +60,10 @@ weiter geht es über "Weitere Informationen" und "Trotzdem ausführen".
   Hochformat 1080 × 1920 (Ausschnitt mit der Maus verschieben, oder ganzes Bild mit unscharfem Hintergrund), mehrere Stücke
   hintereinander (Tasten I und O), ein Titel und eine Endkarte, z. B. mit deinem Twitch-Kanal. Das Ergebnis landet als
   „… (Short).mp4“ bei den Clips. Gerechnet wird auf der Grafikkarte, sonst auf dem Prozessor.
-- **Ton in den Voice-Chat:** Auf der Seite „Ton“. Schickt das Mikrofon zusammen mit gewählten Programmen (YouTube, Spotify …)
-  in [VB-Cable](https://vb-audio.com/Cable/). In Discord oder im Spiel „CABLE Output“ als Mikrofon wählen, dann hören die
-  anderen die Musik mit. Lautstärke getrennt einstellbar, auf Wunsch wird die Musik leiser, solange du redest.
+- **Ton in den Voice-Chat:** Auf der Seite „Ton“. Lässt die anderen Programme wie YouTube oder Spotify mithören. Windows braucht
+  dafür ein virtuelles Audiogerät; erkannt werden VB-Cable, Elgato Wave Link, Voicemeeter und SteelSeries Sonar. Das Programm
+  wählt das Ziel selbst und zeigt, welches Mikrofon in Discord oder im Spiel einzustellen ist. Bei Mixern wie Wave Link gehen
+  nur die Programme raus, das Mikrofon mischt der Mixer selbst. Wer nichts davon hat, braucht einmalig [VB-Cable](https://vb-audio.com/Cable/).
 - **Oberfläche:** WPF, Layout in `src/*.xaml`, wird in die EXE eingebettet.
 - Einstellungen und Sprüche liegen in `bin\data`, der Puffer in `<Speicherort>\.buffer`.
 

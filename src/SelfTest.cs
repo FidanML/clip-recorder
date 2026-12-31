@@ -15,7 +15,7 @@ static class SelfTest
 
     public static int Run()
     {
-        Ring(); Programs(); Echo(); Detector();
+        Ring(); Programs(); Routes(); Echo(); Detector();
         Console.WriteLine(failed == 0 ? "alles ok" : failed + " fehlgeschlagen");
         return failed;
     }
@@ -44,6 +44,31 @@ static class SelfTest
         add(1, 99); add(2, 1); add(3, 2); add(4, 1); add(5, 4); add(6, 1); add(7, 98);
         var got = GameAudio.Choose(p, new[] { 1, 2, 3, 5, 6, 7 }, id => id == 4 || id == 6);
         Check(got.SetEquals(new[] { 2, 7 }), "Programmauswahl: jedes einmal, ohne Sprach-App und Mixer");
+    }
+
+    static void Routes()
+    {
+        Func<string[], List<KeyValuePair<string, string>>> dev = names => names.Select(n => new KeyValuePair<string, string>("id:" + n, n)).ToList();
+        var none = dev(new[] { "Lautsprecher (Realtek(R) Audio)" }); var noMics = dev(new[] { "Mikrofon (USB)" });
+        Check(MixRoute.Find("", none, noMics, false) == null, "Mix-Ziel: ohne virtuelles Gerät keins");
+
+        var cable = MixRoute.Find("", dev(new[] { "Lautsprecher (Realtek(R) Audio)", "CABLE Input (VB-Audio Virtual Cable)" }), dev(new[] { "Mikrofon (USB)", "CABLE Output (VB-Audio Virtual Cable)" }), false);
+        Check(cable != null && cable.Product == "VB-Cable" && cable.SendMic && cable.MicName.StartsWith("CABLE Output"), "Mix-Ziel: VB-Cable mit Mikrofon");
+
+        var waveOut = dev(new[] { "Headphones (2- Elgato Wave:3)", "System (Elgato Virtual Audio)", "Game (Elgato Virtual Audio)", "SFX (Elgato Virtual Audio)", "Stream Mix (Elgato Virtual Audio)" });
+        var waveMics = dev(new[] { "Mic In (2- Elgato Wave:3)", "Personal Mix (Elgato Virtual Audio)", "Stream Mix (Elgato Virtual Audio)" });
+        var wave = MixRoute.Find("", waveOut, waveMics, false);
+        Check(wave != null && wave.OutputName.StartsWith("SFX") && !wave.SendMic && wave.MicName.StartsWith("Stream Mix"), "Mix-Ziel: Wave Link über SFX, ohne Mikrofon");
+        Check(MixRoute.Find("", waveOut, waveMics, true).SendMic, "Mix-Ziel: Mikrofon auf Wunsch doch dabei");
+        var both = MixRoute.Find("", waveOut.Concat(dev(new[] { "CABLE Input (VB-Audio Virtual Cable)" })).ToList(), waveMics.Concat(dev(new[] { "CABLE Output (VB-Audio Virtual Cable)" })).ToList(), false);
+        Check(both.Product == "VB-Cable", "Mix-Ziel: Kabel geht vor Mixer");
+
+        var meter = MixRoute.Find("", dev(new[] { "VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)", "VoiceMeeter Aux Input (VB-Audio VoiceMeeter AUX VAIO)" }), dev(new[] { "VoiceMeeter Output (VB-Audio VoiceMeeter VAIO)" }), false);
+        Check(meter != null && meter.OutputName.StartsWith("VoiceMeeter Aux") && meter.Mixer, "Mix-Ziel: Voicemeeter über Aux");
+        var sonar = MixRoute.Find("", dev(new[] { "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)", "SteelSeries Sonar - Aux (SteelSeries Sonar Virtual Audio Device)" }), dev(new[] { "SteelSeries Sonar - Microphone (SteelSeries Sonar Virtual Audio Device)" }), false);
+        Check(sonar == null, "Mix-Ziel: Sonar ohne Stream-Mikrofon zählt nicht");
+        var manual = MixRoute.Find("id:Lautsprecher (Realtek(R) Audio)", none, noMics, false);
+        Check(manual != null && manual.MicName == "" && manual.SendMic, "Mix-Ziel: von Hand gewähltes Gerät wird genommen");
     }
 
     static void Echo()
