@@ -22,6 +22,11 @@ jobs:
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
           $exe = Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           Copy-Item $exe.FullName bin\ffmpeg.exe
+          $filters = & bin\ffmpeg.exe -hide_banner -filters | Out-String
+          $encoders = & bin\ffmpeg.exe -hide_banner -encoders | Out-String
+          foreach ($need in 'ddagrab', 'drawtext', 'boxblur') { if ($filters -notmatch $need) { throw "ffmpeg ohne $need" } }
+          foreach ($need in 'h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264', 'aac') { if ($encoders -notmatch $need) { throw "ffmpeg ohne $need" } }
+          & bin\ffmpeg.exe -hide_banner -version | Select-Object -First 1
 
       - name: Setup bauen
         shell: cmd
