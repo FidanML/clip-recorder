@@ -1323,12 +1323,42 @@ class ClipEditor
         if (Ui.Ask(w, "Video fertig", "„" + Path.GetFileNameWithoutExtension(target) + "“ liegt jetzt bei deinen Clips.", "Ansehen", "Weiter bearbeiten")) { Watch = target; w.Close(); }
     }
 
+    // ---------- screenshots of the editor (ClipRecorder.exe --shots), shows a made-up edit
+
+    public bool NoSave;
+    public Window Win { get { return w; } }
+
+    public void Demo(string musicPath, string still)
+    {
+        if (still != null && File.Exists(still))
+        {
+            var bi = new BitmapImage();
+            using (var fs = File.OpenRead(still)) { bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = fs; bi.EndInit(); }
+            bi.Freeze();
+            frame.Children.Insert(0, new Image { Source = bi, Stretch = Stretch.Fill }); // the player shows no picture in a rendered screenshot
+            player.Opacity = 0;
+        }
+        title.Text = "DAS WAR KNAPP!";
+        if (musicPath != null && File.Exists(musicPath)) SetMusic(musicPath);
+        zoomPic.Value = 130; cropX = 0.62; cropY = 0.4;
+        double len = Math.Max(4, info.Seconds);
+        segs = new List<Seg> { new Seg { From = len * 0.05, To = len * 0.3 }, new Seg { From = len * 0.42, To = len * 0.55, Speed = 0.5 }, new Seg { From = len * 0.65, To = len * 0.9 } };
+        undo.Push(Snapshot());
+        selected = 1;
+        outPos = SegStart(1) + segs[1].Len * 0.4;
+        SeekOut(outPos);
+        Redraw(); DrawTrack(); SyncSpeedBox(); ShowHint();
+        PlaceHead();
+        time.Text = T(outPos) + " / " + T(OutLen);
+    }
+
     void Save()
     {
         cfg.EditFormat = format.SelectedIndex; cfg.EditZoom = (int)zoomPic.Value;
         cfg.EditTitleSize = (int)titleSize.Value; cfg.EditTitleColor = color.SelectedIndex; cfg.EditTitlePlace = place.SelectedIndex; cfg.EditTitleFirst = titleFirst.IsChecked == true;
         cfg.EditClipVolume = (int)clipVolume.Value; cfg.EditMusicVolume = (int)musicVolume.Value; cfg.EditFade = fade.IsChecked == true;
         cfg.EndCard = endCard.IsChecked == true; cfg.EndLine1 = endLine1.Text; cfg.EndLine2 = endLine2.Text; cfg.EndSeconds = (int)endSeconds.Value;
+        if (NoSave) return;
         try { cfg.Save(); } catch (Exception e) { Log.Write("Einstellungen speichern: " + e.Message); }
     }
 

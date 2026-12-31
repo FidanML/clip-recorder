@@ -82,6 +82,7 @@ static class Program
         SetProcessDPIAware();
         if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
         if (args.Length >= 3 && args.Length <= 5 && args[0] == "--record") return SelfTest.Record(args[1], int.Parse(args[2]), args.Length > 3 ? args[3] : "auto", args.Length > 4 ? args[4].Split(',') : new string[0]);
+        if (args.Length == 5 && args[0] == "--shots") return Shots.Run(args[1], args[2], args[3], args[4]);
         if (args.Length == 2 && args[0] == "--analyze") { Console.WriteLine(ClipAnalysis.Run(args[1])); return 0; }
         bool first;
         using (new Mutex(true, "ClipRecorder.SingleInstance", out first))
