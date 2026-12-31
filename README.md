@@ -26,6 +26,9 @@ Welcher Weg aktiv ist, steht auf der Seite "Bild".
 
 Jede Änderung auf GitHub wird automatisch gebaut (Actions, Reiter „Build“). Die fertige `ClipRecorder-Setup.exe` liegt dort unter „Artifacts“.
 
+**Neue Version veröffentlichen:** Version in `installer\Setup.cs` hochzählen, committen, dann einen Tag pushen, z. B.
+`git tag v0.2.1 && git push origin v0.2.1`. Der Build legt daraus das Release mit der Setup-Datei an.
+
 
 1. `build.cmd` ausführen (nutzt den C#-Compiler, der in Windows steckt)
 2. `bin\ClipRecorder.exe` starten, die Einführung führt durch das Anlernen des Spruchs
