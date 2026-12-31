@@ -39,8 +39,11 @@ static class Shots
         }
         catch (Exception e) { Console.WriteLine("Hauptfenster: " + e); }
 
+        logFile = Path.Combine(dir, "shots.log");
+        new System.Threading.Thread(() => { System.Threading.Thread.Sleep(150000); Note("Zeit abgelaufen, Ende"); Environment.Exit(3); }) { IsBackground = true }.Start();
         try
         {
+            Note("Editor öffnen");
             var cfg = new Config { Folder = Path.GetDirectoryName(clip) };
             var ed = new ClipEditor(cfg, clip, "") { NoSave = true };
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
@@ -50,17 +53,22 @@ static class Shots
                 step++;
                 try
                 {
-                    if (step == 1) { ed.Demo(music, still); t.Interval = TimeSpan.FromSeconds(3); }
-                    else { t.Stop(); Save(ed.Win, Path.Combine(dir, "3-editor.png")); ed.Win.Close(); }
+                    Note("Schritt " + step);
+                    if (step == 1) { Save(ed.Win, Path.Combine(dir, "3-editor-leer.png")); ed.Demo(null, still); t.Interval = TimeSpan.FromSeconds(3); }
+                    else if (step == 2) { Save(ed.Win, Path.Combine(dir, "3-editor.png")); ed.Demo(music, still); }
+                    else { t.Stop(); Save(ed.Win, Path.Combine(dir, "4-editor-musik.png")); Note("schließen"); Environment.Exit(0); }
                 }
-                catch (Exception e) { Console.WriteLine("Editor: " + e); t.Stop(); ed.Win.Close(); }
+                catch (Exception e) { Note("Editor: " + e); Environment.Exit(2); }
             };
             t.Start();
             ed.Show(null);
         }
-        catch (Exception e) { Console.WriteLine("Editor: " + e); }
+        catch (Exception e) { Note("Editor: " + e); }
         return 0;
     }
+
+    static string logFile;
+    static void Note(string s) { try { File.AppendAllText(logFile, DateTime.Now.ToString("HH:mm:ss.f") + "  " + s + "\r\n"); } catch (IOException) { } }
 
     static T Find<T>(Window w, string name) where T : class
     {
@@ -94,6 +102,6 @@ static class Shots
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(rtb));
         using (var fs = File.Create(path)) enc.Save(fs);
-        Console.WriteLine("gespeichert " + path);
+        if (logFile != null) Note("gespeichert " + path);
     }
 }

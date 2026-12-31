@@ -1330,7 +1330,7 @@ class ClipEditor
 
     public void Demo(string musicPath, string still)
     {
-        if (still != null && File.Exists(still))
+        if (still != null && File.Exists(still) && player.Opacity > 0)
         {
             var bi = new BitmapImage();
             using (var fs = File.OpenRead(still)) { bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = fs; bi.EndInit(); }
