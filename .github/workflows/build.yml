@@ -8,6 +8,8 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write # the release step uploads the setup
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +26,7 @@ jobs:
           Copy-Item $exe.FullName bin\ffmpeg.exe
           $filters = & bin\ffmpeg.exe -hide_banner -filters | Out-String
           $encoders = & bin\ffmpeg.exe -hide_banner -encoders | Out-String
-          foreach ($need in 'ddagrab', 'drawtext', 'boxblur') { if ($filters -notmatch $need) { throw "ffmpeg ohne $need" } }
+          foreach ($need in 'gfxcapture', 'ddagrab', 'drawtext', 'boxblur') { if ($filters -notmatch $need) { throw "ffmpeg ohne $need" } }
           foreach ($need in 'h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264', 'aac') { if ($encoders -notmatch $need) { throw "ffmpeg ohne $need" } }
           & bin\ffmpeg.exe -hide_banner -version | Select-Object -First 1
 
@@ -47,3 +49,17 @@ jobs:
         with:
           name: ClipRecorder-exe
           path: bin/ClipRecorder.exe
+
+      # Pushing a tag like v0.2.1 publishes that version. The tag has to match the version in installer\Setup.cs.
+      - name: Release anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = (Select-String -Path installer\Setup.cs -Pattern 'Version = "([0-9.]+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG passt nicht zur Version $version in installer\Setup.cs" }
+          $notes = "**Installieren:** ``ClipRecorder-Setup.exe`` herunterladen und starten. Eine ältere Version wird ersetzt, Einstellungen und Sprüche bleiben.`n`nDie Datei ist nicht signiert. Windows zeigt deshalb ""Der Computer wurde durch Windows geschützt"". Weiter geht es über ""Weitere Informationen"" und ""Trotzdem ausführen""."
+          gh release create $env:TAG dist/ClipRecorder-Setup.exe --title "Clip Recorder $version" --notes $notes --generate-notes --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht angelegt werden" }

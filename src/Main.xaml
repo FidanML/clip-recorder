@@ -174,24 +174,26 @@
                   <CheckBox x:Name="SwMix" DockPanel.Dock="Right" Content="An" VerticalAlignment="Center" AutomationProperties.Name="Ton in den Voice-Chat an"/>
                   <TextBlock Style="{StaticResource H2}" Text="Ton in den Voice-Chat" Margin="0" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,14" Text="Schickt dein Mikrofon zusammen mit Programmen wie YouTube oder Spotify in ein virtuelles Kabel. In Discord oder im Spiel stellst du als Mikrofon „CABLE Output“ ein, dann hören die anderen die Musik mit. Du selbst hörst alles wie gewohnt im Headset."/>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,14" Text="Lässt die anderen im Voice-Chat Programme wie YouTube oder Spotify mithören. Windows braucht dafür ein virtuelles Audiogerät. Clip Recorder erkennt VB-Cable, Elgato Wave Link, Voicemeeter und SteelSeries Sonar von selbst. Du hörst alles wie gewohnt im Headset."/>
                 <DockPanel x:Name="MixMissing" Margin="0,0,0,14" Visibility="Collapsed">
                   <Button x:Name="BtnCable" DockPanel.Dock="Right" Content="VB-Cable herunterladen" Margin="10,0,0,0"/>
-                  <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="Dafür braucht es das kostenlose VB-Cable. Einmal installieren, PC neu starten, fertig."/>
+                  <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center" Foreground="{StaticResource Accent}" TextWrapping="Wrap" Text="Kein virtuelles Audiogerät gefunden. Am einfachsten ist das kostenlose VB-Cable: einmal installieren, PC neu starten, fertig."/>
                 </DockPanel>
                 <Border x:Name="MixWrongOut" Margin="0,0,0,14" Padding="12,10" CornerRadius="8" Background="{StaticResource Field}" Visibility="Collapsed">
                   <TextBlock x:Name="MixWrongText" Style="{StaticResource Sub}" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/>
                 </Border>
                 <Grid Margin="0,0,0,14">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
-                  <TextBlock Text="Ins Kabel" VerticalAlignment="Center"/>
+                  <TextBlock Text="Geht raus" VerticalAlignment="Center"/>
                   <ProgressBar x:Name="MeterMix" Grid.Column="1" Style="{StaticResource Meter}" VerticalAlignment="Center"/>
                   <TextBlock x:Name="StMix" Grid.Column="2" Style="{StaticResource Sub}" Margin="16,0,0,0" VerticalAlignment="Center" Text="aus"/>
                 </Grid>
                 <TextBlock Text="Ausgabe" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                <ComboBox x:Name="CmbMixOut" AutomationProperties.Name="Ausgabe für den Voice-Chat" Margin="0,0,0,14"/>
+                <ComboBox x:Name="CmbMixOut" AutomationProperties.Name="Ausgabe für den Voice-Chat" Margin="0,0,0,8"/>
+                <TextBlock x:Name="MixHint" Style="{StaticResource Sub}" Foreground="{StaticResource Text}" Margin="0,0,0,10"/>
+                <CheckBox x:Name="SwMixMic" Content="Mein Mikrofon zusätzlich mitschicken" Margin="0,0,0,14" Visibility="Collapsed" ToolTip="Nur nötig, wenn dein Mikrofon dort nicht schon enthalten ist"/>
                 <TextBlock Text="Programme, die mitgeschickt werden" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                <TextBlock x:Name="MixAppsNone" Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Noch keins. Nur das Mikrofon geht ins Kabel."/>
+                <TextBlock x:Name="MixAppsNone" Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Noch keins ausgewählt."/>
                 <WrapPanel x:Name="MixAppPanel" Margin="0,0,0,4"/>
                 <DockPanel Margin="0,0,0,14">
                   <Button x:Name="BtnMixApp" DockPanel.Dock="Right" Content="Hinzufügen" Margin="10,0,0,0"/>

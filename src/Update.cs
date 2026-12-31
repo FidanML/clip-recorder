@@ -11,7 +11,7 @@ using WF = System.Windows.Forms;
 // the setup is downloaded, runs silently into this folder and starts the app again. Settings stay.
 static class Updater
 {
-    public const string Current = "0.3.0"; // keep equal to the version in installer\Setup.cs
+    public const string Current = "0.3.1"; // keep equal to the version in installer\Setup.cs
     const string Api = "https://api.github.com/repos/FidanML/clip-recorder/releases/latest";
 
     public class Release { public string Tag, Url; }

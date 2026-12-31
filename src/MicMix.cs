@@ -4,12 +4,68 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-// Sends the microphone together with chosen programs (YouTube, Spotify ...) into a virtual cable, usually VB-Cable.
-// In Discord or the game the user picks "CABLE Output" as microphone, so the others hear the music too.
-// The user still hears the programs on the headset as before, only the copy goes into the cable.
+// Where the voice chat mix is played, and which microphone the user then picks in Discord or the game.
+// Windows only offers real recording devices as microphones, so the mix needs a virtual audio device that is already there.
+class MixRoute
+{
+    public string OutputId, OutputName, MicName = "", Product = "";
+    public bool Mixer;   // the product mixes the real microphone in by itself (Wave Link, Voicemeeter, Sonar)
+    public bool SendMic; // whether our mix carries the microphone
+
+    static bool Has(string s, params string[] parts) { return parts.All(p => s.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0); }
+    static string First(List<KeyValuePair<string, string>> list, Func<string, bool> match) { return list.Select(d => d.Value).FirstOrDefault(match) ?? ""; }
+
+    // What "automatic" may pick, best first. A plain cable wins: it carries everything and nothing can end up twice.
+    // Of a mixer only the channel meant for extra sound is taken, never "System" or "Game", which the user routes himself.
+    static readonly Func<string, bool>[] Auto =
+    {
+        n => n.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase),
+        n => Has(n, "CABLE", "Input"),
+        n => Has(n, "Virtual Audio Cable") && !Has(n, "VB-Audio"),
+        n => Has(n, "SFX", "Elgato") || Has(n, "Wave Link", "SFX"),
+        n => Has(n, "VoiceMeeter", "Aux", "In"),
+        n => Has(n, "VoiceMeeter", "In"),
+        n => Has(n, "SteelSeries Sonar", "Aux"),
+    };
+
+    // Recognises the product behind a playback device; null when it is none that leads to a microphone.
+    static MixRoute Describe(KeyValuePair<string, string> o, List<KeyValuePair<string, string>> mics)
+    {
+        string n = o.Value;
+        var r = new MixRoute { OutputId = o.Key, OutputName = n };
+        if (Has(n, "CABLE", "Input")) { r.Product = "VB-Cable"; r.MicName = First(mics, m => Has(m, "CABLE", "Output")); }
+        else if (Has(n, "Virtual Audio Cable") && !Has(n, "VB-Audio")) { r.Product = "Virtual Audio Cable"; r.MicName = First(mics, m => m.Equals(n, StringComparison.OrdinalIgnoreCase)); }
+        else if (Has(n, "Elgato Virtual Audio") || Has(n, "Wave Link")) { r.Product = "Elgato Wave Link"; r.Mixer = true; r.MicName = First(mics, m => Has(m, "Stream Mix") || Has(m, "Wave Link", "Stream")); }
+        else if (Has(n, "VoiceMeeter")) { r.Product = "Voicemeeter"; r.Mixer = true; r.MicName = First(mics, m => Has(m, "VoiceMeeter") && (Has(m, "Output") || Has(m, "Out B1"))); }
+        else if (Has(n, "SteelSeries Sonar")) { r.Product = "SteelSeries Sonar"; r.Mixer = true; r.MicName = First(mics, m => Has(m, "SteelSeries Sonar", "Stream")); }
+        else return null;
+        return r.MicName == "" ? null : r;
+    }
+
+    // chosen = device id from the settings, "" = automatic.
+    public static MixRoute Find(string chosen, List<KeyValuePair<string, string>> outputs, List<KeyValuePair<string, string>> mics, bool micToMixer)
+    {
+        MixRoute r = null;
+        var picked = outputs.FirstOrDefault(o => o.Key == chosen);
+        if (chosen != "" && picked.Key != null) r = Describe(picked, mics) ?? new MixRoute { OutputId = picked.Key, OutputName = picked.Value };
+        else
+            foreach (var want in Auto)
+            {
+                var o = outputs.FirstOrDefault(d => want(d.Value));
+                if (o.Key != null && (r = Describe(o, mics)) != null) break;
+            }
+        if (r != null) r.SendMic = !r.Mixer || micToMixer;
+        return r;
+    }
+}
+
+// Sends chosen programs (YouTube, Spotify ...), and the microphone where needed, into a virtual audio device.
+// In Discord or the game the user picks that device's microphone, so the others hear the music too.
+// The user still hears the programs on the headset as before, only a copy goes out.
 class MicMix : IDisposable
 {
     public const string CableUrl = "https://vb-audio.com/Cable/";
+    public const string Missing = "kein virtuelles Audiogerät gefunden";
     const int Rate = AudioRing.Rate;
     const int Keep = Rate / 8, Trim = Rate / 25; // more than 125 ms waiting gets cut back to 40 ms, so the delay never grows
 
@@ -56,6 +112,8 @@ class MicMix : IDisposable
     float duck = 1;
 
     public volatile string Status = "startet", Device = "";
+    public volatile MixRoute Route;
+    public volatile bool MicToMixer; // send the microphone even though the mixer product has it already
     public volatile float MicGain = 1, AppGain = 0.5f, OutLevel;
     public volatile bool Duck = true;
 
@@ -87,16 +145,6 @@ class MicMix : IDisposable
         f.Level = Math.Max(peak / 32768f, f.Level * 0.9f);
     }
 
-    // Finds the cable: a chosen device, otherwise the first output whose name starts with "CABLE Input".
-    public static string FindCable(string chosen)
-    {
-        var outs = Wasapi.Outputs();
-        if (chosen != "" && outs.Any(o => o.Key == chosen)) return chosen;
-        var cable = outs.FirstOrDefault(o => o.Value.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase))
-            .Key ?? outs.FirstOrDefault(o => o.Value.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0 && o.Value.IndexOf("Input", StringComparison.OrdinalIgnoreCase) >= 0).Key;
-        return cable;
-    }
-
     void Loop()
     {
         while (!stop)
@@ -110,9 +158,11 @@ class MicMix : IDisposable
 
     void Render()
     {
-        string id = FindCable(outputId);
-        if (id == null) { Status = "VB-Cable nicht gefunden"; return; }
-        Device = Wasapi.OutputName(id);
+        var route = MixRoute.Find(outputId, Wasapi.Outputs(), Wasapi.Mics(), MicToMixer);
+        Route = route;
+        if (route == null) { Status = Missing; return; }
+        string id = route.OutputId;
+        Device = route.OutputName;
         var client = Wasapi.OpenDevice(id);
         var fmt = new WAVEFORMATEX { wFormatTag = 1, nChannels = 2, nSamplesPerSec = Rate, wBitsPerSample = 16, nBlockAlign = 4, nAvgBytesPerSec = Rate * 4 };
         int flags = 0x00040000 | unchecked((int)0x80000000) | 0x08000000; // event callback, auto-convert, good resampler
@@ -130,7 +180,7 @@ class MicMix : IDisposable
             Wasapi.Check(render.GetBuffer(size, out data)); Wasapi.Check(render.ReleaseBuffer(size, 2)); // start with silence
             Wasapi.Check(client.Start());
             Status = "ok";
-            Log.Write("Voice-Chat-Mix spielt auf: " + Device);
+            Log.Write("Voice-Chat-Mix spielt auf: " + Device + (route.SendMic ? " (mit Mikrofon)" : " (ohne Mikrofon, das mischt " + route.Product + ")"));
             double nextCheck = Clock.Now + 3;
             try
             {
@@ -145,7 +195,7 @@ class MicMix : IDisposable
                     // Talking pushes the programs down to a third, so the voice stays clear.
                     float want = Duck && mic.Level * MicGain > 0.06f ? 0.33f : 1f;
                     duck += (want - duck) * (want < duck ? 0.5f : 0.05f);
-                    mic.MixInto(acc, n, MicGain);
+                    mic.MixInto(acc, n, route.SendMic ? MicGain : 0); // always drained, its level also drives the ducking
                     lock (apps) foreach (var a in apps) a.Value.MixInto(acc, n, AppGain * duck);
                     int peak = 0;
                     for (int i = 0; i < n * 2; i++)
@@ -158,7 +208,12 @@ class MicMix : IDisposable
                     Wasapi.Check(render.GetBuffer(n, out data));
                     Marshal.Copy(bytes, 0, data, n * 4);
                     Wasapi.Check(render.ReleaseBuffer(n, 0));
-                    if (Clock.Now > nextCheck) { nextCheck = Clock.Now + 3; if (FindCable(outputId) != id) return; } // device gone or changed
+                    if (Clock.Now > nextCheck)
+                    {
+                        nextCheck = Clock.Now + 3;
+                        var now = MixRoute.Find(outputId, Wasapi.Outputs(), Wasapi.Mics(), MicToMixer);
+                        if (now == null || now.OutputId != id || now.SendMic != route.SendMic) return; // device gone or settings changed
+                    }
                 }
             }
             finally { client.Stop(); Marshal.ReleaseComObject(render); Marshal.ReleaseComObject(client); }

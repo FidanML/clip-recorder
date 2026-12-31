@@ -11,7 +11,8 @@ partial class Shell
 {
     MicMix mix;
     List<KeyValuePair<string, string>> outputs = new List<KeyValuePair<string, string>>();
-    bool fillingOutputs, cableMissing;
+    bool fillingOutputs;
+    MixRoute mixRoute; // what the current settings lead to, also while the mix is off
 
     void WireMix()
     {
@@ -32,8 +33,11 @@ partial class Shell
             if (fillingOutputs || outBox.SelectedIndex < 0) return;
             string id = outBox.SelectedIndex > 0 ? outputs[outBox.SelectedIndex - 1].Key : "";
             if (id == cfg.MixOutput) return;
-            cfg.MixOutput = id; cfg.Save(); RestartMix();
+            cfg.MixOutput = id; cfg.Save(); FillOutputs(); RestartMix();
         };
+        var withMic = Get<CheckBox>("SwMixMic");
+        withMic.IsChecked = cfg.MixMicToMixer;
+        withMic.Click += delegate { cfg.MixMicToMixer = withMic.IsChecked == true; cfg.Save(); FillOutputs(); MixLevels(); };
 
         var pick = Get<ComboBox>("CmbMixApp");
         pick.DropDownOpened += delegate { FillPrograms(pick, cfg.MixApps); };
@@ -64,10 +68,13 @@ partial class Shell
         {
             try { outputs = Wasapi.Outputs(); } catch (Exception e) { Log.Write("Ausgabegeräte: " + e.Message); }
             box.Items.Clear();
-            box.Items.Add("Automatisch (VB-Cable suchen)");
+            var mics = new List<KeyValuePair<string, string>>();
+            try { mics = Wasapi.Mics(); } catch (Exception e) { Log.Write("Aufnahmegeräte: " + e.Message); }
+            var auto = MixRoute.Find("", outputs, mics, cfg.MixMicToMixer);
+            box.Items.Add(auto == null ? "Automatisch" : "Automatisch: " + auto.OutputName);
             foreach (var o in outputs) box.Items.Add(o.Value);
             box.SelectedIndex = outputs.FindIndex(o => o.Key == cfg.MixOutput) + 1;
-            cableMissing = !outputs.Any(o => o.Value.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0);
+            mixRoute = MixRoute.Find(cfg.MixOutput, outputs, mics, cfg.MixMicToMixer);
         }
         finally { fillingOutputs = false; }
     }
@@ -94,7 +101,7 @@ partial class Shell
         Get<TextBlock>("LblMixApp").Text = cfg.MixAppGain + " %";
         var m = mix;
         if (m == null) return;
-        m.MicGain = cfg.MixMicGain / 100f; m.AppGain = cfg.MixAppGain / 100f; m.Duck = cfg.MixDuck;
+        m.MicGain = cfg.MixMicGain / 100f; m.AppGain = cfg.MixAppGain / 100f; m.Duck = cfg.MixDuck; m.MicToMixer = cfg.MixMicToMixer;
     }
 
     void StartMix()
@@ -117,20 +124,23 @@ partial class Shell
 
     DateTime mixChecked;
 
-    // The usual mistake: Windows itself plays to the cable, then nothing arrives in the headset.
+    // The usual mistake: Windows itself plays to the virtual device, then nothing arrives in the headset.
     void CheckWindowsSound()
     {
         if (DateTime.Now - mixChecked < TimeSpan.FromSeconds(2)) return;
         mixChecked = DateTime.Now;
+        var m = mix;
+        var route = m != null && m.Route != null ? m.Route : mixRoute;
         string outName = "", callName = "", micName = "";
         try { outName = Wasapi.DefaultOutputName(0); callName = Wasapi.DefaultOutputName(2); micName = Wasapi.DefaultMicName(); }
         catch (Exception e) { Log.Write("Windows-Ton prüfen: " + e.Message); }
-        bool outCable = outName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0 || callName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0;
-        bool micCable = cfg.MicId == "" && micName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0;
+        Func<string, bool> virtualOut = n => n != "" && (n.IndexOf("CABLE Input", StringComparison.OrdinalIgnoreCase) >= 0 || route != null && !route.Mixer && n == route.OutputName);
+        Func<string, bool> virtualMic = n => n != "" && (n.IndexOf("CABLE Output", StringComparison.OrdinalIgnoreCase) >= 0 || route != null && !route.Mixer && n == route.MicName);
+        string wrongOut = virtualOut(outName) ? outName : virtualOut(callName) ? callName : null;
         var parts = new List<string>();
-        if (outCable) parts.Add("Windows gibt den Ton gerade auf „" + (outName.IndexOf("CABLE", StringComparison.OrdinalIgnoreCase) >= 0 ? outName : callName) + "“ aus, deshalb hörst du im Kopfhörer nichts. "
+        if (wrongOut != null) parts.Add("Windows gibt den Ton gerade auf „" + wrongOut + "“ aus, deshalb hörst du im Kopfhörer nichts. "
             + "Rechtsklick auf das Lautsprecher-Symbol unten rechts, „Soundeinstellungen“, bei „Ausgabe“ deinen Kopfhörer wählen. In Discord bei Einstellungen, Sprache und Video, „Ausgabegerät“ ebenfalls den Kopfhörer.");
-        if (micCable) parts.Add("Das Windows-Mikrofon ist „" + micName + "“. Stell in Windows dein echtes Mikrofon ein, „CABLE Output“ nur in Discord oder im Spiel als Eingabegerät.");
+        if (cfg.MicId == "" && virtualMic(micName)) parts.Add("Das Windows-Mikrofon ist „" + micName + "“. Stell in Windows dein echtes Mikrofon ein, „" + micName + "“ nur in Discord oder im Spiel als Eingabegerät.");
         Get<Border>("MixWrongOut").Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Get<TextBlock>("MixWrongText").Text = string.Join("\n\n", parts);
     }
@@ -139,16 +149,33 @@ partial class Shell
     {
         var m = mix;
         CheckWindowsSound();
-        Get<DockPanel>("MixMissing").Visibility = (m != null ? m.Status == "VB-Cable nicht gefunden" : cableMissing) ? Visibility.Visible : Visibility.Collapsed;
+        var route = m != null && m.Route != null ? m.Route : mixRoute;
+        Get<DockPanel>("MixMissing").Visibility = route == null ? Visibility.Visible : Visibility.Collapsed;
+        Get<TextBlock>("MixHint").Text = MixHint(route);
+        Get<CheckBox>("SwMixMic").Visibility = route != null && route.Mixer ? Visibility.Visible : Visibility.Collapsed;
         Get<ProgressBar>("MeterMix").Value = m == null ? 0 : Ui.Meter(m.OutLevel);
         Get<TextBlock>("StMix").Text = m == null ? "aus" : m.Status != "ok" ? m.Status : m.OutLevel > 0.01 ? "Ton geht raus" : "still";
+    }
+
+    // One sentence telling the user which microphone to pick in Discord or the game.
+    static string MixHint(MixRoute r)
+    {
+        if (r == null) return "";
+        if (r.MicName == "") return "Der Mix wird auf „" + r.OutputName + "“ abgespielt. Ein passendes Mikrofon dazu kenne ich nicht.";
+        string pick = "Stell in Discord oder im Spiel als Mikrofon „" + r.MicName + "“ ein.";
+        if (!r.Mixer) return r.Product + " erkannt. " + pick;
+        return r.Product + " erkannt. Die gewählten Programme gehen in „" + r.OutputName + "“. " + pick + (r.SendMic
+            ? " Dein Mikrofon wird mitgeschickt. Hört man dich doppelt, schalte den Haken unten aus."
+            : " Dein Mikrofon mischt " + r.Product + " selbst dazu.");
     }
 
     string MixFacts()
     {
         var m = mix;
         if (m == null) return "aus";
-        return Ui.Db(m.OutLevel).PadRight(9) + m.Status + (m.Device == "" ? "" : ", auf " + m.Device) + ", Mikrofon " + Ui.Db(m.MicLevel)
+        var r = m.Route;
+        return Ui.Db(m.OutLevel).PadRight(9) + m.Status + (m.Device == "" ? "" : ", auf " + m.Device) + (r == null ? "" : ", " + (r.Product == "" ? "unbekanntes Gerät" : r.Product) + (r.SendMic ? ", mit Mikrofon" : ", ohne Mikrofon") + ", Mikrofon dort: " + (r.MicName == "" ? "-" : r.MicName))
+            + ", Mikrofonpegel " + Ui.Db(m.MicLevel)
             + string.Concat(m.AppLevels().Select(a => ", " + a.Key + " " + Ui.Db(a.Value)));
     }
 

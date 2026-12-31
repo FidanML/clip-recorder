@@ -41,6 +41,7 @@ public class Config
     public string MixOutput = ""; // device id, "" = find VB-Cable by itself
     public int MixMicGain = 100, MixAppGain = 50;
     public bool MixDuck = true;
+    public bool MixMicToMixer; // send the microphone although the mixer product (Wave Link ...) already has it
 
     public static readonly string Data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
     public static readonly string Phrases = Path.Combine(Data, "phrases");
